@@ -44,7 +44,7 @@ jobs:
           CLI_RELEASES_ENABLED: ${{ vars.CLI_RELEASES_ENABLED }}
           KUBEBAO_NOTARIZE: ${{ inputs.apple_signing }}
         run: python3 scripts/release_policy.py "$TAG"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Validate source and packaging
@@ -97,7 +97,7 @@ jobs:
         with:
           name: cli-release-payload
           path: payload
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Verify native executable and plugin entry point

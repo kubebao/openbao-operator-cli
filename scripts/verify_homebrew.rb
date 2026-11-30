@@ -27,7 +27,13 @@ ENV.activate_extensions!(env: "std")
 ENV.prepend_path "PATH", ARGV.fetch(4)
 Pathname.activate_extensions!
 
-formula = Formulary.factory(Pathname(ARGV.fetch(0)).expand_path)
+formula_path = Pathname(ARGV.fetch(0)).expand_path
+# New Homebrew separates formula names from registered tap source paths.
+formula = if Formulary.respond_to?(:from_tap_path)
+  Formulary.from_tap_path(formula_path)
+else
+  Formulary.factory(formula_path)
+end
 formula.build = BuildOptions.new(Options.new, formula.options)
 formula.extend(FormulaFixtureAssertions)
 source = Pathname(ARGV.fetch(1)).expand_path
