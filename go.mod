@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/colorprofile v0.4.3
-	github.com/charmbracelet/x/ansi v0.11.9
+	github.com/charmbracelet/x/ansi v0.11.10
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/kubebao/openbao-operator-client v0.2.1-0.20261114115514-8981014162d0
 	github.com/spf13/cobra v1.10.2
