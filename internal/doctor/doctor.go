@@ -39,14 +39,15 @@ type RuleCoverage struct {
 	MissingEvidence []string `json:"missingEvidence"`
 }
 type Report struct {
-	ValidationPath string            `json:"validationPath,omitempty"`
-	SchemaVersion  string            `json:"schemaVersion"`
-	AnalysisTime   time.Time         `json:"analysisTime"`
-	Policy         diagnose.Policy   `json:"policy"`
-	Findings       []Finding         `json:"findings"`
-	Coverage       []RuleCoverage    `json:"coverage"`
-	Evidence       evidence.Snapshot `json:"evidence"`
-	Complete       bool              `json:"-"`
+	RestoreTest    *evidence.RestoreTestSummary `json:"restoreTest,omitempty"`
+	ValidationPath string                       `json:"validationPath,omitempty"`
+	SchemaVersion  string                       `json:"schemaVersion"`
+	AnalysisTime   time.Time                    `json:"analysisTime"`
+	Policy         diagnose.Policy              `json:"policy"`
+	Findings       []Finding                    `json:"findings"`
+	Coverage       []RuleCoverage               `json:"coverage"`
+	Evidence       evidence.Snapshot            `json:"evidence"`
+	Complete       bool                         `json:"-"`
 }
 
 // Policy selects restore-test diagnosis unless the capture reports no backup configuration.
@@ -139,6 +140,9 @@ func Analyze(snapshot evidence.Snapshot, policy diagnose.Policy) (Report, error)
 			return report, fmt.Errorf("normalized evidence cannot be evaluated: %w", err)
 		}
 		return report, errors.New("normalized evidence cannot be evaluated")
+	}
+	if clusters := snapshot.NormalizedEvidence.Clusters; len(clusters) == 1 && clusters[0].Observation != nil {
+		report.RestoreTest = evidence.SummarizeRestoreTest(clusters[0].Observation.Backup)
 	}
 	report.Complete = true
 	missing := map[diagnose.RuleID][]string{}

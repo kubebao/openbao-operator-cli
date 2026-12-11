@@ -7,7 +7,7 @@ require (
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/charmbracelet/x/term v0.2.2
-	github.com/kubebao/openbao-operator-client v0.2.1-0.20261211113334-3b709681b952
+	github.com/kubebao/openbao-operator-client v0.2.1-0.20261211122006-f6cdc4fea5af
 	github.com/spf13/cobra v1.10.2
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3

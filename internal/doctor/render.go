@@ -40,6 +40,9 @@ func WriteText(writer io.Writer, report Report, resultCode string, options TextO
 		writeUnavailable(&b, report, target, options.Width)
 	} else {
 		writeSummary(&b, report, resultCode)
+		if fields := render.RestoreTestFields(report.RestoreTest); len(fields) > 0 {
+			b.WriteString("\n" + render.Heading("Restore test") + "\n" + render.Fields(fields, "  "))
+		}
 		writeFindings(&b, report, target, options)
 		writeGaps(&b, report)
 	}

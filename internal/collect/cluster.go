@@ -113,6 +113,7 @@ func projectCluster(source shared.Cluster) *evidence.Observation {
 	}
 	if v := source.Backup; v.State == shared.ObjectReported {
 		o.Backup = &evidence.Backup{
+			RestoreTest:         evidence.SummarizeRestoreTest(v),
 			LastBackupTime:      timestamp(v.LastSuccessAt),
 			LastAttemptTime:     timestamp(v.LastAttemptAt),
 			NextScheduledBackup: timestamp(v.NextScheduledAt),

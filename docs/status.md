@@ -44,6 +44,11 @@ Status reads no Pods, StatefulSets, Jobs, Events, or restore requests. Maintenan
 propagation stays `not_collected`. A restore hold is a restriction. Legacy `status.restore` fields do not establish
 current restore progress.
 
+When backup status is reported, `observation.backup.restoreTest` shows the last completed outcome, its finish time,
+and whether the operator reports an active test reservation. The snapshot comparison is `same`, `different`, or
+`unknown`. It compares the latest backup digest with the digest targeted by the completed test. Missing or invalid
+digests give `unknown`. A matching digest can accompany a failed test.
+
 ## Watch and limits
 
 Watch mode polls the selected UID and API group without rediscovery. Deletion, replacement, or failed collection stops
