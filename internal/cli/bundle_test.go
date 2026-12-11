@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/kubebao/openbao-operator-cli/internal/buildinfo"
 	"github.com/kubebao/openbao-operator-cli/internal/bundle"
+	"github.com/kubebao/openbao-operator-client/diagnose"
 )
 
 func TestSupportBundleCommandAndOfflineDiagnosis(t *testing.T) {
@@ -260,5 +262,75 @@ func TestCompleteCollectionWithIncompleteRulesStillCreatesSuccessfulBundle(t *te
 	stderr.Reset()
 	if code := Execute(context.Background(), []string{"doctor", "--bundle", path}, &stdout, &stderr); code != 3 {
 		t.Fatalf("offline diagnosis claimed complete rule coverage: %d", code)
+	}
+}
+
+func TestRestoreTestComparisonInStatusAndBundleReplay(t *testing.T) {
+	t.Parallel()
+	base := doctorServer(t, true, false)
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/openbaoclusters/prod") {
+			base.Config.Handler.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"apiVersion":"openbao.org/v1alpha1","kind":"OpenBaoCluster",
+		"metadata":{"name":"prod","namespace":"context-namespace","uid":"cluster","generation":1,"resourceVersion":"10"},
+		"spec":{"replicas":1,"backup":{}},"status":{"observedGeneration":1,
+		"backup":{"latestSnapshot":{"digest":"sha256:%s"},"restoreTest":{"active":{},"last":{
+		"digest":"sha256:%s","outcome":"Failed","finishedAt":"2026-03-01T10:00:00Z"}}}}}`,
+			strings.Repeat("a", 64), strings.Repeat("b", 64))
+	}))
+	t.Cleanup(source.Close)
+	args := []string{"prod", "--kubeconfig", statusConfig(t, source.URL), "-o", "json"}
+	run := func(args []string, result any) {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		code := Execute(context.Background(), args, &out, &stderr)
+		if code == 1 || json.Unmarshal(out.Bytes(), result) != nil {
+			t.Fatalf("command %s returned %d: %s", args[0], code, &stderr)
+		}
+	}
+	var status statusReport
+	run(append([]string{"status"}, args...), &status)
+	want := status.Observation.Backup.RestoreTest
+	if want == nil || want.Active == nil || !*want.Active || want.LastOutcome != "failed" ||
+		want.SnapshotComparison != "different" || want.FinishedAt == nil {
+		t.Fatalf("status lost the last result: %+v", want)
+	}
+	var live diagnosticReport
+	run(append([]string{"doctor"}, args...), &live)
+	if !reflect.DeepEqual(live.RestoreTest, want) {
+		t.Fatalf("doctor changed the comparison: %+v", live.RestoreTest)
+	}
+	stored := bundle.New(live.Evidence.Snapshot, live.Policy, buildinfo.Current(), time.Second)
+	source.Close()
+	for _, tc := range []struct{ name, comparison string }{{"original", "different"}, {"missing", "unknown"}, {"malformed", "unknown"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &stored.Capture.Clusters[0].Observation.Backup
+			switch tc.name {
+			case "missing":
+				b.SnapshotDigest.State, b.SnapshotDigest.Value = "unknown", nil
+			case "malformed":
+				b.SnapshotDigest.State, b.SnapshotDigest.Value = "reported", new("malformed")
+				b.RestoreTest.SnapshotDigest = b.SnapshotDigest
+			}
+			path := filepath.Join(t.TempDir(), "restore-test.tar.gz")
+			if err := bundle.Write(context.Background(), path, stored, false); err != nil {
+				t.Fatal(err)
+			}
+			var replay diagnosticReport
+			run([]string{"doctor", "--bundle", path, "-o", "json"}, &replay)
+			expected := *want
+			expected.SnapshotComparison = diagnose.SnapshotComparison(tc.comparison)
+			if !reflect.DeepEqual(replay.RestoreTest, &expected) || replay.ExitCode != live.ExitCode {
+				t.Fatalf("replayed restore test: %+v, code %d", replay.RestoreTest, replay.ExitCode)
+			}
+			var out, stderr bytes.Buffer
+			Execute(context.Background(), []string{"doctor", "--bundle", path}, &out, &stderr)
+			if !strings.Contains(out.String(), "Test snapshot vs latest backup") || !strings.Contains(out.String(), tc.comparison) {
+				t.Fatalf("missing text comparison: %s", &out)
+			}
+		})
 	}
 }

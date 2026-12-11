@@ -167,6 +167,7 @@ func controlFields(o *evidence.Observation, reference time.Time, verbose bool) [
 func operations(o *evidence.Observation, reference time.Time, verbose bool) []render.Field {
 	fields := []render.Field{}
 	if backup := o.Backup; backup != nil {
+		fields = append(fields, render.RestoreTestFields(backup.RestoreTest)...)
 		fields = append(fields, render.Field{Label: "Last backup", Value: render.Timestamp(backup.LastBackupTime, reference)})
 		if backup.ConsecutiveFailures != nil && *backup.ConsecutiveFailures > 0 {
 			failure := render.Paint(render.Bad, number(backup.ConsecutiveFailures)+" consecutive failures")

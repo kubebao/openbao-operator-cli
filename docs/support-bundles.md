@@ -18,6 +18,9 @@ Collection has the same candidate, page, byte, and duration bounds as `doctor`. 
 then allows up to ten seconds to finalize already captured evidence. A forced process termination can prevent cleanup
 or publication.
 
+Live `doctor` and offline `doctor --bundle` report the same `restoreTest` summary from captured backup status. The comparison
+uses the latest backup and the last completed restore test as of collection. It has no effect on findings or exit codes.
+
 ## Contents and disclosure scope
 
 Format `v3` contains four regular files:

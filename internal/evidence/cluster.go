@@ -123,13 +123,14 @@ type BreakGlass struct {
 }
 
 type Backup struct {
-	LastBackupTime      string `json:"lastBackupTime"`
-	LastAttemptTime     string `json:"lastAttemptTime"`
-	NextScheduledBackup string `json:"nextScheduledBackup"`
-	ConsecutiveFailures *int64 `json:"consecutiveFailures"`
-	LastFailureReason   string `json:"lastFailureReason"`
-	LastFailureMessage  string `json:"lastFailureMessage"`
-	LastFailureTime     string `json:"lastFailureTime"`
+	RestoreTest         *RestoreTestSummary `json:"restoreTest,omitempty"`
+	LastBackupTime      string              `json:"lastBackupTime"`
+	LastAttemptTime     string              `json:"lastAttemptTime"`
+	NextScheduledBackup string              `json:"nextScheduledBackup"`
+	ConsecutiveFailures *int64              `json:"consecutiveFailures"`
+	LastFailureReason   string              `json:"lastFailureReason"`
+	LastFailureMessage  string              `json:"lastFailureMessage"`
+	LastFailureTime     string              `json:"lastFailureTime"`
 }
 
 type Upgrade struct {

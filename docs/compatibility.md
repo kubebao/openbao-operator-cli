@@ -8,14 +8,14 @@ generation from omission.
 
 ## Shared client
 
-The CLI pins the public client candidate `v0.2.1-0.20261211113334-3b709681b952`, commit
-`3b709681b952914d885b04c1ec5f53368bdfe668`, in `go.mod`. The pinned client defines the typed
+The CLI pins the public client candidate `v0.2.1-0.20261211122006-f6cdc4fea5af`, commit
+`f6cdc4fea5afddd83d9150ea6c4876796e517726`, in `go.mod`. The pinned client defines the typed
 evidence model, API projections, guarded control plans, and diagnostic semantics. Evidence and diagnostic policies have
 no separate schema or rule-set versions. The CLI keeps command JSON at `schemaVersion: "v1"` through presentation
 mappings. Support bundles use one format marker.
 
 Release builds use that exact dependency with `GOWORK=off` and no local replacement. The client's
-[compatibility document](https://github.com/kubebao/openbao-operator-client/blob/3b709681b952914d885b04c1ec5f53368bdfe668/docs/compatibility.md)
+[compatibility document](https://github.com/kubebao/openbao-operator-client/blob/f6cdc4fea5afddd83d9150ea6c4876796e517726/docs/compatibility.md)
 describes its adapter sources and validation levels.
 
 ## API groups
