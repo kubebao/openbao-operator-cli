@@ -1,6 +1,6 @@
 # Contributing
 
-Use Go 1.27.4 or a newer compatible toolchain, Make, and Bash. Distribution packaging also uses `tar` and `shasum`.
+Use Go 1.27.5 or a newer compatible toolchain, Make, and Bash. Distribution packaging also uses `tar` and `shasum`.
 Go downloads pinned development tools when their Make targets run.
 
 ```sh

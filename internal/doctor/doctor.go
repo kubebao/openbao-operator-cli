@@ -145,7 +145,7 @@ func Analyze(snapshot evidence.Snapshot, policy diagnose.Policy) (Report, error)
 	for _, c := range result.Coverage {
 		state := string(c.State)
 		limits := []string{}
-		if c.State == diagnose.Insufficient {
+		if c.State == diagnose.CoverageInsufficient {
 			report.Complete = false
 			state = "insufficient_evidence"
 			for _, reason := range c.Reasons {
@@ -156,7 +156,7 @@ func Analyze(snapshot evidence.Snapshot, policy diagnose.Policy) (Report, error)
 			}
 			missing[c.Rule] = limits
 		}
-		if c.State == diagnose.NotRequested {
+		if c.State == diagnose.CoverageNotRequested {
 			report.Complete = false
 		}
 		report.Coverage = append(report.Coverage, RuleCoverage{RuleID: string(c.Rule), State: state, MissingEvidence: limits})
@@ -169,9 +169,9 @@ func Analyze(snapshot evidence.Snapshot, policy diagnose.Policy) (Report, error)
 		sum := sha256.Sum256([]byte(key))
 		severity := Warning
 		switch f.Severity {
-		case diagnose.Info:
+		case diagnose.SeverityInfo:
 			severity = Info
-		case diagnose.Error, diagnose.Critical:
+		case diagnose.SeverityError, diagnose.SeverityCritical:
 			severity = Error
 		}
 		value := Finding{
