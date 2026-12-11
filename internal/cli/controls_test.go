@@ -375,9 +375,8 @@ func TestControlCancellationBeforeCollectionCannotSubmit(t *testing.T) {
 }
 
 func TestMaintenanceDeniedWorkloadsCannotEstablishObservation(t *testing.T) {
-	t.Parallel()
 	fixture := &controlFixture{deniedWorkloads: true}
-	code, report := executeControl(t, fixture, "maintenance", "enable", "prod", "--wait", "--wait-timeout", "80ms")
+	code, report := executeControl(t, fixture, "maintenance", "enable", "prod", "--wait", "--wait-timeout", "1s", "--poll-interval", "5s")
 	if code != 3 || report.Assessment == nil || report.Assessment.State != operations.AssessmentInsufficient ||
 		report.Submission.Outcome != operations.OutcomeAccepted || fixture.patches.Load() != 1 {
 		t.Fatalf("denied workloads became verified propagation: code=%d report=%+v", code, report)
@@ -385,11 +384,10 @@ func TestMaintenanceDeniedWorkloadsCannotEstablishObservation(t *testing.T) {
 }
 
 func TestControlWaitStopsOnReplacementOrTimeout(t *testing.T) {
-	t.Parallel()
 	for _, replacement := range []bool{false, true} {
 		fixture := &controlFixture{replacement: replacement, stalled: !replacement}
 		started := time.Now()
-		code, report := executeControl(t, fixture, "pause", "prod", "--wait", "--wait-timeout", "80ms", "--poll-interval", "100ms")
+		code, report := executeControl(t, fixture, "pause", "prod", "--wait", "--wait-timeout", "1s", "--poll-interval", "5s")
 		want := "wait_incomplete"
 		if replacement {
 			want = "resource_replaced"

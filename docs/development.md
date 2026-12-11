@@ -37,7 +37,7 @@
 | `make verify-dist` | Verifies artifact contents and exercises the current host's archive |
 | `make verify-homebrew` | Runs the source formula's build and functional tests in a temporary prefix |
 
-The module requires Go 1.27.4. With `GOTOOLCHAIN=auto`, the Go command selects a compatible toolchain. The Makefile pins
+The module requires Go 1.27.5. With `GOTOOLCHAIN=auto`, the Go command selects a compatible toolchain. The Makefile pins
 golangci-lint to `v2.14.0`, govulncheck to `v1.9.0`, and go-licenses to `v2.0.1`.
 
 Formatting uses gofumpt, goimports, and golines. The line limit is 140 characters. Cognitive complexity is limited to 30.
@@ -128,7 +128,7 @@ Until enabled, those jobs are skipped. A skipped job is not a successful securit
 
 ## Shared client development
 
-Use Go 1.27.4 and the client version pinned in `go.mod`. Coordinated development can use an untracked `go.work` file.
+Use Go 1.27.5 and the client version pinned in `go.mod`. Coordinated development can use an untracked `go.work` file.
 Final qualification uses `GOWORK=off` and no local replacement. The public client dependency requires no private-module
 credentials. Regenerate notices with `make licenses` after a dependency change.
 

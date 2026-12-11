@@ -533,7 +533,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-github.com/kubebao/openbao-operator-client v0.2.1-0.20261114115514-8981014162d0
+github.com/kubebao/openbao-operator-client v0.2.1-0.20261211113334-3b709681b952
 License: Apache-2.0
 
                                  Apache License
@@ -741,7 +741,6 @@ Engineering, repository governance, and public API projection contracts were ada
   commit 9671c30623d609f948cf073e167f376de4ea9a85
 
 Both reference projects use the Apache License, Version 2.0.
-Console and CLI implementation extraction is tracked in docs/plan.md.
 
 Behavioral specifications, synthetic baseline harnesses, and diagnostic rules also reference:
   github.com/kubebao/openbao-operator-console
@@ -1768,7 +1767,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-golang.org/x/net v0.62.0
+golang.org/x/net v0.64.0
 License: BSD-3-Clause
 
 Copyright 2009 The Go Authors.
@@ -1830,7 +1829,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-golang.org/x/sync/errgroup v0.24.0
+golang.org/x/sync/errgroup v0.25.0
 License: BSD-3-Clause
 
 Copyright 2009 The Go Authors.
@@ -1861,7 +1860,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-golang.org/x/sys/unix v0.49.0
+golang.org/x/sys/unix v0.50.0
 License: BSD-3-Clause
 
 Copyright 2009 The Go Authors.
@@ -1892,7 +1891,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-golang.org/x/term v0.47.0
+golang.org/x/term v0.48.0
 License: BSD-3-Clause
 
 Copyright 2009 The Go Authors.
@@ -1923,7 +1922,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-golang.org/x/text v0.43.0
+golang.org/x/text v0.44.0
 License: BSD-3-Clause
 
 Copyright 2009 The Go Authors.

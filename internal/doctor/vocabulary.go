@@ -56,13 +56,13 @@ func RuleTitle(rule string) string {
 // CoverageState explains a rule coverage state.
 func CoverageState(state string) string {
 	switch state {
-	case string(diagnose.Evaluated):
+	case string(diagnose.CoverageEvaluated):
 		return "evaluated"
-	case string(diagnose.NotApplicable):
+	case string(diagnose.CoverageNotApplicable):
 		return "not applicable"
-	case string(diagnose.Excluded):
+	case string(diagnose.CoverageExcluded):
 		return "not selected"
-	case string(diagnose.NotRequested):
+	case string(diagnose.CoverageNotRequested):
 		return "not requested"
 	case "insufficient_evidence":
 		return "not enough evidence"

@@ -72,7 +72,7 @@ automatically. Use `bao` for OpenBao administration. Validated operator versions
 
 ## Quick start
 
-Build from source with Go 1.27.4 or later. With `GOTOOLCHAIN=auto`, Go downloads the required toolchain.
+Build from source with Go 1.27.5 or later. With `GOTOOLCHAIN=auto`, Go downloads the required toolchain.
 
 ```sh
 git clone https://github.com/kubebao/openbao-operator-cli.git
@@ -114,7 +114,7 @@ The [installation guide](docs/installation.md) covers every channel, checksum ve
 | OpenBao Operator | Clusters managed by the [OpenBao Operator](https://github.com/kubebao/openbao-operator) |
 | Kubernetes | 1.34 or later |
 | Access | A kubeconfig with the [permissions](docs/installation.md#permissions) for the commands you run |
-| Build | Go 1.27.4 or later, Make, and Bash |
+| Build | Go 1.27.5 or later, Make, and Bash |
 
 ## Commands
 

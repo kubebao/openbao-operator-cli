@@ -6,7 +6,7 @@ after their publication.
 `flake.lock` pins nixpkgs, and `vendorHash` pins the Go dependency closure. No GitHub release or package publication is
 needed to build the source package.
 
-`nix/go.nix` pins the official Go 1.27.4 source and checksum to meet the module's compiler requirement. A cold build
+`nix/go.nix` pins the official Go 1.27.5 source and checksum to meet the module's compiler requirement. A cold build
 also builds that compiler. The resulting store paths can be reused by later local builds.
 
 Enable the `nix-command` and `flakes` experimental features in your Nix configuration. From a checkout, run:

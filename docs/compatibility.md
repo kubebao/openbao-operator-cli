@@ -8,14 +8,14 @@ generation from omission.
 
 ## Shared client
 
-The CLI pins the public client candidate `v0.2.1-0.20261114115514-8981014162d0`, commit
-`8981014162d00a902584dff0e5a2b9d5fd519e5d`, in `go.mod`. The pinned client defines the typed
+The CLI pins the public client candidate `v0.2.1-0.20261211113334-3b709681b952`, commit
+`3b709681b952914d885b04c1ec5f53368bdfe668`, in `go.mod`. The pinned client defines the typed
 evidence model, API projections, guarded control plans, and diagnostic semantics. Evidence and diagnostic policies have
 no separate schema or rule-set versions. The CLI keeps command JSON at `schemaVersion: "v1"` through presentation
 mappings. Support bundles use one format marker.
 
 Release builds use that exact dependency with `GOWORK=off` and no local replacement. The client's
-[compatibility document](https://github.com/kubebao/openbao-operator-client/blob/8981014162d00a902584dff0e5a2b9d5fd519e5d/docs/compatibility.md)
+[compatibility document](https://github.com/kubebao/openbao-operator-client/blob/3b709681b952914d885b04c1ec5f53368bdfe668/docs/compatibility.md)
 describes its adapter sources and validation levels.
 
 ## API groups
@@ -46,6 +46,7 @@ Packaging checks do not connect to an operator or extend the runtime baselines b
 | Observation and controls | Legacy operator `0.6.1` and native candidate `22894cdc0a4aa5c442a07f2bf9902fe28ce02ea1` on Kubernetes 1.36.1, Linux/arm64, OpenBao 2.7.2 | See [observation and controls](#observation-and-controls) |
 | Nonempty restore observation | Native build `587dd16386bc5a234520e22eec1bbedb904fa6dd` and legacy operator `0.6.1` | See [restore observation](#restore-observation) |
 | Rolling restart | Native operator `0.7.0-rc.1`, source `7b9bbf8b1a2aa3a62e2235607073df3e912643b5` | See [rolling restart](#rolling-restart) |
+| Released native operator | Operator `0.7.0`, Kubernetes 1.36.1, Linux/arm64, OpenBao 2.7.2 | One Development voter with `RollingUpdate`; see [released native operator](#released-native-operator) |
 
 API discovery, compilation, and synthetic fixtures do not qualify an operator build. Each release records the exact CLI,
 client, operator image and CRD, and Kubernetes identities it was qualified against in its release notes.
@@ -53,6 +54,16 @@ client, operator image and CRD, and Kubernetes identities it was qualified again
 Synthetic restore-test command checks cover failed, blocked, active, passed, unknown, stale, and incomplete results.
 They verify warning findings, incomplete-evidence precedence, sensitive-message exclusion, and identical live/offline
 findings, coverage, and captured policy. These checks do not qualify restore-test execution against an operator.
+
+### Released native operator
+
+On released operator `0.7.0`, the CLI listed the fixture, read its status, diagnosed its owned workload, and collected
+a support bundle. Live and offline diagnosis reported the same three condition findings. Pause and resume reached
+operator acknowledgement. Maintenance enable and disable reached observed propagation. The restart test checked a
+server dry-run, submitted one restart, and verified convergence and replacement of the original Pod by UID.
+
+This fixture used one voter on one Kind node, self-initialization, and enabled admission policies. Its restore list
+was empty. Nonempty restore observations, read-replica pools, and Blue/Green fixtures have the separate baselines below.
 
 ### Observation and controls
 
@@ -97,7 +108,7 @@ archive or Homebrew installation path there.
 
 The validation above does not cover:
 
-- other operator builds or a released native operator;
+- operator builds outside the listed baselines;
 - HA or production operation, serving health, or end-to-end application availability;
 - completed upgrades, active blue/green transitions, or backup execution;
 - production recovery, every restore failure mode, or the correctness of restored application data;
