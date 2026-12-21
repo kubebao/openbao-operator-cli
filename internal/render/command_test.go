@@ -70,6 +70,14 @@ func TestLocalSelectionIsExcludedFromJSONAndUnsafeCommands(t *testing.T) {
 func TestPluginCommandsRoundTripThroughTheShell(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	// Multi-file suggestions invoke env. Expose only that utility and the test's kubectl on PATH.
+	env, err := exec.LookPath("env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(env, filepath.Join(dir, "env")); err != nil {
+		t.Fatal(err)
+	}
 	//nolint:gosec // This private executable prints arguments instead of calling kubectl.
 	if err := os.WriteFile(
 		filepath.Join(dir, "kubectl"),
@@ -102,10 +110,10 @@ func TestPluginCommandsRoundTripThroughTheShell(t *testing.T) {
 	} {
 		//nolint:gosec // All arguments and the executable come from this test.
 		process := exec.Command("/bin/sh", "-c", tc.command)
-		process.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "KUBECONFIG=unrelated"}
-		output, err := process.Output()
+		process.Env = []string{"PATH=" + dir, "KUBECONFIG=unrelated"}
+		output, err := process.CombinedOutput()
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("run plugin command %q: %v: %s", tc.command, err, output)
 		}
 		if got := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00"); !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("shell changed arguments: got %q want %q", got, tc.want)
