@@ -22,11 +22,8 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func execute(ctx context.Context, executable string, args []string, stdout, stderr io.Writer) int {
-	term := &terminal{environ: os.Environ()}
+	term := &terminal{environ: os.Environ(), plugin: filepath.Base(executable) == "kubectl-kubebao"}
 	command := newCommand(buildinfo.Current(), term)
-	if filepath.Base(executable) == "kubectl-kubebao" {
-		command.Annotations = map[string]string{cobra.CommandDisplayNameAnnotation: "kubectl kubebao"}
-	}
 	command.SetArgs(args)
 	command.SetOut(stdout)
 	command.SetErr(stderr)
@@ -49,15 +46,12 @@ const (
 func newCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "kubebao",
-		Short: "Inspect and operate OpenBao clusters managed by the OpenBao Operator",
-		Long: "kubebao inspects and operates OpenBao clusters managed by the OpenBao Operator.\n\n" +
-			"It reads what the operator reports through the Kubernetes API, diagnoses common problems,\n" +
-			"packages evidence for support, and submits guarded pause, maintenance, and restart requests.\n" +
-			"It never reads Secrets or contacts OpenBao directly.",
-		Example: "  kubebao list -A\n" +
-			"  kubebao status prod -n security\n" +
-			"  kubebao doctor prod -n security\n" +
-			"  kubebao maintenance enable prod -n security --wait",
+		Short: "Inspect OpenBao clusters and configuration through Kubernetes",
+		Long: "Use cluster for OpenBao lifecycle operations and config for applied configuration.\n" +
+			"Each group works independently. Only the cluster controls change Kubernetes state.\n" +
+			"kubebao never reads Secrets or connects directly to OpenBao.",
+		Example: "  kubebao cluster status prod -n security\n" +
+			"  kubebao config status policy/payments-read -n payments",
 		Version:       info.String(),
 		Args:          cobra.NoArgs,
 		SilenceErrors: true,
@@ -76,28 +70,55 @@ func newCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 		return err
 	})
 	term.addFlags(root)
-	root.AddGroup(
-		&cobra.Group{ID: groupInspect, Title: "Inspect and diagnose:"},
-		&cobra.Group{ID: groupControl, Title: "Control a cluster:"},
-	)
-	inspect := []*cobra.Command{
-		newListCommand(info, term), newStatusCommand(info, term), newDoctorCommand(info, term), newBundleCommand(info, term),
-		newObserveCommand(info, term),
+	root.AddCommand(newClusterCommand(info, term), newConfigCommand(info, term), newVersionCommand(info))
+	if term.plugin {
+		root.Annotations = map[string]string{cobra.CommandDisplayNameAnnotation: "kubectl kubebao"}
+		pluginExamples(root)
 	}
-	control := []*cobra.Command{
+	return root
+}
+
+func pluginExamples(command *cobra.Command) {
+	command.Example = strings.ReplaceAll(command.Example, "  kubebao ", "  kubectl kubebao ")
+	for _, child := range command.Commands() {
+		pluginExamples(child)
+	}
+}
+
+func commandGroup(name, summary string) *cobra.Command {
+	return &cobra.Command{
+		Use: name, Short: summary, Args: cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error { return command.Help() },
+	}
+}
+
+func newClusterCommand(info buildinfo.Info, term *terminal) *cobra.Command {
+	cluster := commandGroup("cluster", "Inspect OpenBao clusters and submit guarded lifecycle changes")
+	cluster.Long = "Read OpenBaoCluster status, verify a requirement, or diagnose a live cluster or support bundle.\n" +
+		"Controls update one field on the selected cluster. A lifecycle pause does not stop config enforcement."
+	cluster.Example = "  kubebao cluster list -n security\n" +
+		"  kubebao cluster status prod -n security\n" +
+		"  kubebao cluster doctor prod -n security\n" +
+		"  kubebao cluster check prod -n security --require available"
+	cluster.AddGroup(
+		&cobra.Group{ID: groupInspect, Title: "Read-only commands:"},
+		&cobra.Group{ID: groupControl, Title: "Controls that change cluster state:"},
+	)
+	for _, command := range []*cobra.Command{
+		newListCommand(info, term), newStatusCommand(info, term), newDoctorCommand(info, term), newClusterCheck(info, term),
+		newBundleCommand(info, term), newObserveCommand(info, term),
+	} {
+		command.GroupID = groupInspect
+		cluster.AddCommand(command)
+	}
+	for _, command := range []*cobra.Command{
 		newPauseCommand(info, term, true), newPauseCommand(info, term, false), newMaintenanceCommand(info, term),
 		newRestartCommand(info, term),
-	}
-	for _, command := range inspect {
-		command.GroupID = groupInspect
-	}
-	for _, command := range control {
+	} {
 		command.GroupID = groupControl
+		cluster.AddCommand(command)
 	}
-	root.AddCommand(inspect...)
-	root.AddCommand(control...)
-	root.AddCommand(newVersionCommand(info))
-	return root
+	return cluster
 }
 
 func newVersionCommand(info buildinfo.Info) *cobra.Command {

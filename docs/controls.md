@@ -4,12 +4,12 @@ Pause, maintenance, and restart change separate operator configuration fields. E
 `OpenBaoCluster`, then submits one JSON Patch guarded by its UID, resource version, and generation.
 
 ```sh
-kubebao pause prod -n security
-kubebao resume prod -n security --wait
-kubebao maintenance enable prod -n security --wait
-kubebao maintenance disable prod -n security --dry-run --output json
-kubebao restart prod -n security --dry-run
-kubebao restart prod -n security --wait --wait-timeout 5m
+kubebao cluster pause prod -n security
+kubebao cluster resume prod -n security --wait
+kubebao cluster maintenance enable prod -n security --wait
+kubebao cluster maintenance disable prod -n security --dry-run --output json
+kubebao cluster restart prod -n security --dry-run
+kubebao cluster restart prod -n security --wait --wait-timeout 5m
 ```
 
 The commands accept the [status connection options](status.md). Select `--api-group kubebao.org` or
@@ -22,9 +22,16 @@ and observation. A migrated object with a different UID or API group is a differ
 `spec.maintenance.enabled`. An absent maintenance object is created with that field. Other configuration, maintenance
 settings, recovery holds, and annotations remain unchanged.
 
-The API server applies ordinary authorization and admission. A concurrent change can fail a JSON Patch precondition.
-HTTP 422 is reported as `invalid`: its status alone cannot distinguish validation rejection from a failed patch test.
-The command never refreshes a stale plan and resubmits it.
+Kubernetes authorizes the patch and evaluates admission rules on the resulting object. Named `get` and `patch`
+permissions can be sufficient for the API request while admission still rejects an existing field. For example, a
+cluster that already declares a custom plugin command can require the delegated `usecustomexecutables` verb on
+that named `openbaoclusters.kubebao.org` resource, even for a pause request. Keep this permission out of default
+control roles. Ask the platform owner to review the existing fields, admission policy, and delegation.
+
+The CLI reports HTTP 422 as `invalid`. The status alone cannot distinguish an admission or validation rejection
+from a failed JSON Patch test after a concurrent change. Run `kubebao cluster status prod -n security -v` with
+the same context and API group to inspect the target. Review the UID, resource version, and generation with the
+platform owner before deciding on another request. The CLI never refreshes a stale plan and resubmits it.
 
 `--dry-run` sends `dryRun=All` to the API server. `dry_run_accepted` describes a hypothetical result and does not establish
 that configuration persisted. It cannot be combined with `--wait` or `--request-file`.
@@ -41,10 +48,13 @@ remains in the submission result even if later evidence reports the requested st
 an absent or null runtime object when needed. The operator propagates the marker and manages the rollout. The CLI does
 not delete Pods or change pause, maintenance, restore holds, or upgrade strategy.
 
-Preparation requires current cluster acknowledgement and reported desired and accepted `RollingUpdate` strategy.
+Both `spec.upgrade.strategy` and `status.acceptedUpgradeStrategy` must report `RollingUpdate`. An accepted
+default does not establish a missing request. Check both fields in the blocked report or run
+`kubebao cluster status prod -n security -v`. The operator must also acknowledge the current cluster generation.
+
 Pause, a restore hold, an operation lock, active or unconfirmed break glass, and Blue/Green state prevent submission.
-A missing strategy or incomplete evidence also prevents submission. Maintenance is independent of pause; its value
-remains unchanged.
+The report lists each restriction in `blockers` and shows the requested and accepted values in `strategy`.
+Maintenance remains unchanged. The CLI never removes a restriction to start a restart.
 
 With `--wait`, the CLI reads bounded namespace StatefulSet and Pod lists and verifies the original cluster again.
 Observation requires UID-confirmed ownership, complete fresh reads, exact expected pool populations, the requested
@@ -52,9 +62,17 @@ marker on each StatefulSet template and live Pod, converged StatefulSet revision
 Running/Ready Pods. A configured zero read-replica pool requires its StatefulSet and no live Pods. A positive
 `minReadySeconds` also requires the StatefulSet's available replica count to match its desired count.
 
-The assessment supports ordinary `RollingUpdate` StatefulSets with an absent or zero partition. `OnDelete`, nonzero
-partitions, Blue/Green topology, incomplete reads, or conflicting ownership cannot establish an observed restart.
-In particular, a template marker alone does not establish a completed rollout.
+During a rolling update, the operator can lower `spec.updateStrategy.rollingUpdate.partition` in stages. For
+example, a three-voter StatefulSet can report 3, 2, 1, then 0. A positive partition yields
+`restart_partition_pending`. The marker can already be configured while the rollout remains unconfirmed.
+With `--wait`, the CLI keeps reading until the deadline. A zero or absent partition still requires all the
+ownership, revision, population, and readiness checks above.
+
+If the partition stays positive, inspect the operator and StatefulSet rollout. Use
+`kubebao cluster observe --request-file restart.json --wait` to continue a saved request. Leave the partition
+under operator control. Do not submit a second restart to continue verification. A timeout ends observation with
+exit 3. An unsupported StatefulSet strategy such as `OnDelete` blocks verification. Missing or invalid evidence
+cannot establish convergence.
 
 JSON includes the typed restart `plan`, the original `submission`, and optional `assessment` and `assessmentPolicy`.
 `configured` records the requested cluster marker; `operatorObserved` records current workload convergence. Text prints
@@ -64,6 +82,11 @@ confirms convergence. The marker is generated once and is never refreshed or res
 Observed convergence does not attribute Pod replacement to this request or prove serving health, Raft quorum, or
 end-to-end application availability. Operator runtime qualification uses a disposable local cluster; it does not
 establish HA or production operation.
+
+After the API accepts a restart, the operator can still be processing the new cluster generation.
+If the wait stops during this interval, `generation_unconfirmed` identifies the missing acknowledgement.
+The recorded assessment can also contain `restart_blocked` because the guard requires that acknowledgement.
+This pair alone does not establish another restriction. Use the saved request to continue observation.
 
 ## Observation
 
@@ -96,11 +119,11 @@ credentials, endpoint, provider message, or submission result. A saved file reco
 API request was sent or accepted. Treat the file as local operational metadata.
 
 ```sh
-kubebao restart prod -n security --kubeconfig ./config --context production \
+kubebao cluster restart prod -n security --kubeconfig ./config --context production \
   --api-group kubebao.org --request-file prod-restart.json --wait --wait-timeout 5m
 
 # After a timeout, interruption, or unknown submission outcome:
-kubebao observe --request-file prod-restart.json --kubeconfig ./config --context production --wait
+kubebao cluster observe --request-file prod-restart.json --kubeconfig ./config --context production --wait
 ```
 
 `observe` performs one assessment by default. `--wait` polls until observation succeeds, becomes blocked, or reaches
@@ -128,7 +151,7 @@ file precedence, exact context, namespace, and selected API group. Paths are abs
 quoting. Multiple kubeconfig files use an `env KUBECONFIG=...` prefix. Unsafe or redacted local metadata suppresses the
 command. Connection arguments remain process-local and are excluded from JSON and support bundles.
 
-A maintenance change that is blocked by pause suggests an explicit `kubebao resume` and never performs it. While
+A maintenance change that is blocked by pause suggests an explicit `kubebao cluster resume` and never performs it. While
 `--wait` polls, a transient progress line on an interactive standard error shows the elapsed time and pending reasons.
 It is not written to pipes or files. JSON uses command schema `v1` with `target`, `plan`, `submission`,
 optional `assessment` and `assessmentPolicy`, `collection`, `warnings`, `resultCode`, and `exitCode`. Assessment policy

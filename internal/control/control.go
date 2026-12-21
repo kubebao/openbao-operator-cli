@@ -140,6 +140,7 @@ func wait(ctx context.Context, client *collect.Client, options Options, report R
 				report.ResultCode, report.ExitCode = "assessment_incomplete", 3
 				return report
 			}
+			report.Collection = append(report.Collection, collect.RelatedSteps(related)...)
 			policy = operations.DefaultAssessmentPolicy(time.Now().UTC())
 			assessment, err = operations.AssessMaintenance(*report.Plan, cluster, related, policy)
 		} else {
@@ -159,7 +160,7 @@ func wait(ctx context.Context, client *collect.Client, options Options, report R
 			report.ResultCode, report.ExitCode = "observation_blocked", 3
 			return report
 		}
-		if !options.Wait {
+		if !options.Wait || stopObservation(report.Collection) {
 			report.ResultCode, report.ExitCode = "observation_incomplete", 3
 			return report
 		}

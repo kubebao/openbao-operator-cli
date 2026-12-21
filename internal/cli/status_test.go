@@ -96,7 +96,9 @@ func TestStatusUsesSelectedContextAndNamespace(t *testing.T) {
 				tc.namespace,
 				func(w http.ResponseWriter, _ *http.Request) { writeStatusFixture(w, tc.namespace, "original") },
 			)
-			args := append([]string{"status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--output", "json"}, tc.extra...)
+			args := append(
+				[]string{"cluster", "status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--output", "json"},
+				tc.extra...)
 			var stdout, stderr bytes.Buffer
 			code := Execute(context.Background(), args, &stdout, &stderr)
 			var report statusReport
@@ -128,8 +130,8 @@ func TestStatusWatchStopsAtResourceReplacement(t *testing.T) {
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	code := Execute(ctx, []string{
-		"status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org",
-		"--watch", "--watch-interval", "100ms", "--output", "json",
+		"cluster", "status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org",
+		"--watch", "--poll-interval", "100ms", "--output", "json",
 	}, &stdout, &stderr)
 	decoder := json.NewDecoder(&stdout)
 	var initial, replaced statusReport
@@ -156,7 +158,7 @@ func TestStatusIncompleteJSONDoesNotContainProviderErrors(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Execute(
 		context.Background(),
-		[]string{"status", "prod", "--kubeconfig", statusConfig(t, server.URL), "-o", "json"},
+		[]string{"cluster", "status", "prod", "--kubeconfig", statusConfig(t, server.URL), "-o", "json"},
 		&stdout,
 		&stderr,
 	)
@@ -178,7 +180,7 @@ func TestStatusUsesKubeconfigEnvironment(t *testing.T) {
 	})
 	t.Setenv("KUBECONFIG", statusConfig(t, server.URL))
 	var stdout, stderr bytes.Buffer
-	code := Execute(context.Background(), []string{"status", "prod", "--output", "json"}, &stdout, &stderr)
+	code := Execute(context.Background(), []string{"cluster", "status", "prod", "--output", "json"}, &stdout, &stderr)
 	if code != 0 || stderr.Len() != 0 {
 		t.Fatalf("KUBECONFIG was not used: code %d; stderr %s", code, &stderr)
 	}
@@ -200,11 +202,11 @@ func TestStatusRejectsInputBeforeLoadingCredentials(t *testing.T) {
 		},
 		{"--api-group", "arbitrary.example"},
 		{"--request-timeout", "0s"},
-		{"--watch-interval", "0s"},
+		{"--poll-interval", "0s"},
 	}
 	for _, extra := range cases {
 		var stdout, stderr bytes.Buffer
-		args := append([]string{"status", "prod", "--kubeconfig", "/does/not/exist"}, extra...)
+		args := append([]string{"cluster", "status", "prod", "--kubeconfig", "/does/not/exist"}, extra...)
 		if code := Execute(context.Background(), args, &stdout, &stderr); code != 1 || stdout.Len() != 0 {
 			t.Fatalf("unexpected result: %d; stdout %s; stderr %s", code, &stdout, &stderr)
 		}
@@ -227,7 +229,18 @@ func TestStatusWatchStopsAfterDeletionWithoutRediscovery(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Execute(
 		context.Background(),
-		[]string{"status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--watch", "--watch-interval", "100ms", "-o", "json"},
+		[]string{
+			"cluster",
+			"status",
+			"prod",
+			"--kubeconfig",
+			statusConfig(t, server.URL),
+			"--watch",
+			"--poll-interval",
+			"100ms",
+			"-o",
+			"json",
+		},
 		&stdout,
 		&stderr,
 	)
@@ -258,7 +271,7 @@ func TestStatusNeverFollowsRedirectsOrExposesProviderText(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Execute(
 		context.Background(),
-		[]string{"status", "prod", "--kubeconfig", statusConfig(t, server.URL), "-o", "json"},
+		[]string{"cluster", "status", "prod", "--kubeconfig", statusConfig(t, server.URL), "-o", "json"},
 		&stdout,
 		&stderr,
 	)
@@ -282,7 +295,17 @@ func TestStatusTimeoutIsDistinctFromMissingTarget(t *testing.T) {
 		if timeout {
 			requestTimeout = "30ms"
 		}
-		args := []string{"status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--request-timeout", requestTimeout, "-o", "json"}
+		args := []string{
+			"cluster",
+			"status",
+			"prod",
+			"--kubeconfig",
+			statusConfig(t, server.URL),
+			"--request-timeout",
+			requestTimeout,
+			"-o",
+			"json",
+		}
 		code := Execute(context.Background(), args, &stdout, &stderr)
 		var report statusReport
 		if json.Unmarshal(stdout.Bytes(), &report) != nil {
@@ -307,7 +330,8 @@ func TestInterruptedStatusWatchCancelsTheRead(t *testing.T) {
 	done := make(chan int, 1)
 	var stdout, stderr bytes.Buffer
 	go func() {
-		done <- Execute(ctx, []string{"status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--watch"}, &stdout, &stderr)
+		args := []string{"cluster", "status", "prod", "--kubeconfig", statusConfig(t, server.URL), "--watch"}
+		done <- Execute(ctx, args, &stdout, &stderr)
 	}()
 	select {
 	case <-entered:

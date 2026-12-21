@@ -19,6 +19,9 @@ func TestOutputStripsStylesUnlessColorIsSelected(t *testing.T) {
 		{name: "pipe", mode: ColorAuto},
 		{name: "never", mode: ColorNever, environ: []string{"CLICOLOR_FORCE=1"}},
 		{name: "always", mode: ColorAlways, styled: true},
+		{name: "plain auto", mode: ColorAuto, environ: []string{"NO_COLOR=1", "CLICOLOR_FORCE=1", "TERM=xterm-256color"}},
+		{name: "plain auto zero", mode: ColorAuto, environ: []string{"NO_COLOR=0", "CLICOLOR_FORCE=1", "TERM=xterm"}},
+		{name: "explicit override", mode: ColorAlways, environ: []string{"NO_COLOR=1"}, styled: true},
 		{name: "forced by environment", mode: ColorAuto, environ: []string{"CLICOLOR_FORCE=1", "TERM=xterm"}, styled: true},
 		{name: "no color wins over always detection", mode: ColorNever, environ: []string{"NO_COLOR=1"}},
 	} {

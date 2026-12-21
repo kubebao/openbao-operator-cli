@@ -77,7 +77,14 @@ func TestVersionJSONContract(t *testing.T) {
 
 func TestPluginInvocation(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"--help"}, {"status", "--help"}, {"doctor", "--help"}, {"restart", "--help"}} {
+	for _, args := range [][]string{
+		{"--help"},
+		{"cluster", "status", "--help"},
+		{"cluster", "doctor", "--help"},
+		{"cluster", "restart", "--help"},
+		{"config", "adoption", "compare", "--help"},
+		{"config", "adoption", "verify", "--help"},
+	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
@@ -113,5 +120,77 @@ func TestVersionOutputFailure(t *testing.T) {
 				t.Fatalf("exit code = %d; stderr: %s", code, &stderr)
 			}
 		})
+	}
+}
+
+func TestRootAndGroupHelpNeverLoadKubeconfig(t *testing.T) {
+	t.Setenv("KUBECONFIG", "/missing/no-kubeconfig")
+	for _, executable := range []string{"kubebao", "kubectl-kubebao"} {
+		prefix := strings.ReplaceAll(executable, "-", " ")
+		for _, args := range [][]string{{}, {"cluster"}, {"config"}, {"config", "adoption"}, {"cluster", "maintenance"}} {
+			var out, errOut bytes.Buffer
+			code := execute(t.Context(), executable, args, &out, &errOut)
+			help := out.String()
+			if code != 0 || errOut.Len() > 0 || !strings.Contains(help, "Usage:\n  "+prefix) {
+				t.Fatalf("help for %s %v returned %d: %s %s", executable, args, code, help, &errOut)
+			}
+			if len(args) == 0 && (!strings.Contains(help, prefix+" cluster status prod") ||
+				!strings.Contains(help, prefix+" config status policy/")) {
+				t.Fatalf("missing operator examples: %s", help)
+			}
+			if len(args) == 1 && args[0] == "cluster" && !strings.Contains(help, "Controls that change cluster state:") {
+				t.Fatalf("missing control boundary: %s", help)
+			}
+		}
+	}
+}
+
+func TestOldPathsAndAmbiguousScopesAreRejectedLocally(t *testing.T) {
+	t.Setenv("KUBECONFIG", "/missing/no-kubeconfig")
+	for _, args := range [][]string{
+		{"status", "name"},
+		{"list"},
+		{"ls"},
+		{"doctor", "name"},
+		{"support-bundle", "name"},
+		{"restart", "name"},
+		{"maintenance", "enable", "name"},
+		{"pause", "name"},
+		{"resume", "name"},
+		{"observe"},
+		{"config", "plan"},
+		{"config", "adoption", "plan"},
+		{"cluster", "list", "-A", "-n", "security"},
+		{"cluster", "status", "name", "--watch-interval", "1s"},
+		{"cluster", "status", "name", "--poll-interval", "1s"},
+		{"cluster", "check", "name"},
+		{"cluster", "check", "name", "--require", "match"},
+		{"cluster", "check", "name", "--require", "available", "--watch"},
+		{"cluster", "check", "name", "--require", "available", "--wait-timeout", "1s"},
+		{"cluster", "check", "name", "--require", "available", "--wait", "--poll-interval", "1ms"},
+		{"config", "verify"},
+		{"config", "list", "policies", "-A", "-n", "security"},
+		{"config", "list", "databases"},
+		{"config", "status", "database/db"},
+		{"config", "status", "policy/../../secret"},
+		{"config", "status", "policy/NAME"},
+		{"config", "status", "connection/default", "--connection", "default"},
+		{"config", "status", "policy/test", "--connection="},
+		{"config", "status", "policy/test", "--wait"},
+		{"config", "status", "policy/test", "--api-group", "openbao.org"},
+		{"config", "doctor", "policy/test", "--dependents"},
+		{"config", "doctor", "connection/default", "--watch"},
+		{"config", "doctor", "connection/default", "--fail-on", "fatal"},
+		{"config", "check", "policy/test", "--require", "match"},
+		{"config", "check", "policy/test", "--connection", "default", "--require", "available"},
+		{"config", "check", "policy/test", "--connection", "default", "--require", "match", "--max-age", "0s"},
+		{"config", "check", "policy/test", "--connection", "default", "--require", "match", "--inventory", "unused"},
+		{"config", "check", "connection/default", "--require", "match"},
+	} {
+		var out, errOut bytes.Buffer
+		if code := Execute(t.Context(), args, &out, &errOut); code != 1 || out.Len() != 0 || errOut.Len() == 0 ||
+			strings.Contains(errOut.String(), "kubeconfig") {
+			t.Fatalf("expected local rejection for %v, got %d: %s %s", args, code, &out, &errOut)
+		}
 	}
 }

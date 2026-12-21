@@ -37,3 +37,15 @@ func ObserveRestart(ctx context.Context, client *collect.Client, plan operations
 	report.Target = client.Target()
 	return waitRestart(ctx, client, options, report)
 }
+
+// An inaccessible scope or a replaced object cannot become valid by polling
+// the same request. Retain the assessment and stop without another read.
+func stopObservation(collection []evidence.Step) bool {
+	for _, step := range collection {
+		switch step.Outcome {
+		case "denied", "not_found", "not_applicable", "replaced", "invalid":
+			return true
+		}
+	}
+	return false
+}

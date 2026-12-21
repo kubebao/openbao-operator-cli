@@ -1,0 +1,135 @@
+{
+  "connection": {
+    "apiVersion": "config.kubebao.org/v1alpha1",
+    "kind": "OpenBaoConnection",
+    "metadata": {
+      "generation": 1,
+      "name": "handoff",
+      "namespace": "platform",
+      "resourceVersion": "265",
+      "uid": "222dd41c-37b1-4450-a054-5469721bbf57"
+    },
+    "spec": {},
+    "status": {
+      "observedGeneration": 1,
+      "lastSyncTime": "2026-12-20T19:16:51Z",
+      "clusterID": "edc9a2e4-8e5d-2d29-2663-bba499a5ac8c",
+      "conditions": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "LoggedIn",
+          "observedGeneration": 1,
+          "lastTransitionTime": "2026-12-20T19:16:51Z"
+        }
+      ]
+    }
+  },
+  "postwrite": {
+    "apiVersion": "config.kubebao.org/v1alpha1",
+    "kind": "OpenBaoPolicy",
+    "metadata": {
+      "generation": 4,
+      "name": "app-read",
+      "namespace": "platform",
+      "resourceVersion": "274",
+      "uid": "d65d0d56-7ea5-4ad0-906e-068e81c75a3d"
+    },
+    "spec": {
+      "connectionRef": {
+        "kind": "OpenBaoConnection",
+        "name": "handoff"
+      },
+      "driftPolicy": "Enforce",
+      "deletionPolicy": "Retain"
+    },
+    "status": {
+      "observedGeneration": 4,
+      "lastSyncTime": "2026-12-20T19:16:51Z",
+      "conditions": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "Synced",
+          "observedGeneration": 4,
+          "lastTransitionTime": "2026-12-20T19:16:51Z"
+        }
+      ]
+    }
+  },
+  "confirmed": {
+    "apiVersion": "config.kubebao.org/v1alpha1",
+    "kind": "OpenBaoPolicy",
+    "metadata": {
+      "generation": 4,
+      "name": "app-read",
+      "namespace": "platform",
+      "resourceVersion": "276",
+      "uid": "d65d0d56-7ea5-4ad0-906e-068e81c75a3d"
+    },
+    "spec": {
+      "connectionRef": {
+        "kind": "OpenBaoConnection",
+        "name": "handoff"
+      },
+      "driftPolicy": "Enforce",
+      "deletionPolicy": "Retain"
+    },
+    "status": {
+      "observedGeneration": 4,
+      "lastSyncTime": "2026-12-20T19:16:51Z",
+      "conditions": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "Synced",
+          "observedGeneration": 4,
+          "lastTransitionTime": "2026-12-20T19:16:51Z"
+        }
+      ],
+      "comparison": {
+        "action": "None",
+        "differingFields": [],
+        "unverifiedFields": [],
+        "effectiveDriftPolicy": "Enforce",
+        "connectionUID": "222dd41c-37b1-4450-a054-5469721bbf57",
+        "connectionGeneration": 1,
+        "clusterID": "edc9a2e4-8e5d-2d29-2663-bba499a5ac8c",
+        "openBaoNamespace": "",
+        "path": "sys/policies/acl/app-read"
+      }
+    }
+  },
+  "denied": {
+    "apiVersion": "config.kubebao.org/v1alpha1",
+    "kind": "OpenBaoPolicy",
+    "metadata": {
+      "generation": 5,
+      "name": "app-read",
+      "namespace": "platform",
+      "resourceVersion": "282",
+      "uid": "d65d0d56-7ea5-4ad0-906e-068e81c75a3d"
+    },
+    "spec": {
+      "connectionRef": {
+        "kind": "OpenBaoConnection",
+        "name": "handoff"
+      },
+      "driftPolicy": "Observe",
+      "deletionPolicy": "Retain"
+    },
+    "status": {
+      "observedGeneration": 5,
+      "lastSyncTime": "2026-12-20T19:16:52Z",
+      "conditions": [
+        {
+          "type": "Ready",
+          "status": "False",
+          "reason": "RequestFailed",
+          "observedGeneration": 5,
+          "lastTransitionTime": "2026-12-20T19:16:52Z"
+        }
+      ]
+    }
+  }
+}

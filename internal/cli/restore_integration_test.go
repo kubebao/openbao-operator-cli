@@ -31,12 +31,12 @@ func TestOperatorRestoreDoctorAndBundleReplay(t *testing.T) {
 		"--kubeconfig", config.kubeconfig, "--context", config.context, "--api-group", config.group,
 		"--namespace", config.namespace, "-o", "json",
 	}
-	args := append([]string{"doctor", config.cluster, "--fail-on", "none"}, flags...)
+	args := append([]string{"cluster", "doctor", config.cluster, "--fail-on", "none"}, flags...)
 	live := executeRestoreDoctor(t, args, config.exitCode)
 	assertRestoreRuntimeCapture(t, live, config)
 
 	path := filepath.Join(t.TempDir(), "operator-restore.tar.gz")
-	args = append([]string{"support-bundle", config.cluster, "--output-file", path}, flags...)
+	args = append([]string{"cluster", "support-bundle", config.cluster, "--output-file", path}, flags...)
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), args, &stdout, &stderr)
 	var result bundleResult
@@ -48,7 +48,7 @@ func TestOperatorRestoreDoctorAndBundleReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args = []string{"doctor", "--bundle", path, "--fail-on", "none", "-o", "json"}
+	args = []string{"cluster", "doctor", "--bundle", path, "--fail-on", "none", "-o", "json"}
 	replay := executeRestoreDoctor(t, args, config.exitCode)
 	assertRestoreRuntimeCapture(t, replay, config)
 	expected := diagnosticResultWithPolicy(stored.Snapshot(), "none", stored.Manifest.Policy)

@@ -42,14 +42,14 @@ func TestNativeObservationBundleAndOfflineDiagnosis(t *testing.T) {
 	kubeconfig := statusConfig(t, server.URL)
 	path := filepath.Join(t.TempDir(), "native.tar.gz")
 	for _, command := range [][]string{
-		{"status", "prod", "--kubeconfig", kubeconfig, "-o", "json"},
-		{"doctor", "prod", "--kubeconfig", kubeconfig, "-o", "json"},
-		{"support-bundle", "prod", "--kubeconfig", kubeconfig, "--output-file", path, "-o", "json"},
+		{"cluster", "status", "prod", "--kubeconfig", kubeconfig, "-o", "json"},
+		{"cluster", "doctor", "prod", "--kubeconfig", kubeconfig, "-o", "json"},
+		{"cluster", "support-bundle", "prod", "--kubeconfig", kubeconfig, "--output-file", path, "-o", "json"},
 	} {
-		t.Run(command[0], func(t *testing.T) {
+		t.Run(command[1], func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			if code := Execute(context.Background(), command, &stdout, &stderr); code != 0 {
-				t.Fatalf("native %s: code=%d output=%s stderr=%s", command[0], code, &stdout, &stderr)
+				t.Fatalf("native %s: code=%d output=%s stderr=%s", command[1], code, &stdout, &stderr)
 			}
 			if !json.Valid(stdout.Bytes()) || strings.Contains(stdout.String(), "PRIVATE_CANARY") {
 				t.Fatal("invalid or unapproved native command output")
@@ -88,7 +88,7 @@ func TestNativeObservationBundleAndOfflineDiagnosis(t *testing.T) {
 	}
 	server.Close()
 	var stdout, stderr bytes.Buffer
-	if code := Execute(context.Background(), []string{"doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr); code != 0 {
+	if code := Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("native offline diagnosis: code=%d output=%s stderr=%s", code, &stdout, &stderr)
 	}
 	var replay diagnosticReport

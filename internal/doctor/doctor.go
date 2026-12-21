@@ -166,48 +166,56 @@ func Analyze(snapshot evidence.Snapshot, policy diagnose.Policy) (Report, error)
 		report.Coverage = append(report.Coverage, RuleCoverage{RuleID: string(c.Rule), State: state, MissingEvidence: limits})
 	}
 	for _, f := range result.Findings {
-		key, keyErr := f.Key()
-		if keyErr != nil {
-			return report, errors.New("invalid finding identity")
-		}
-		sum := sha256.Sum256([]byte(key))
-		severity := Warning
-		switch f.Severity {
-		case diagnose.SeverityInfo:
-			severity = Info
-		case diagnose.SeverityError, diagnose.SeverityCritical:
-			severity = Error
-		}
-		value := Finding{
-			ID: string(
-				f.Rule,
-			) + ":" + hex.EncodeToString(
-				sum[:16],
-			),
-			RuleID:          string(f.Rule),
-			Subsubject:      f.Subsubject,
-			Severity:        severity,
-			Summary:         f.Subject.Kind + " " + f.Subject.Namespace + "/" + f.Subject.Name,
-			Description:     f.Summary,
-			Evidence:        []evidence.Reference{},
-			SuggestedChecks: []string{suggestedCheck(f.Rule, f.Subsubject)},
-			MissingEvidence: append([]string{}, missing[f.Rule]...),
-		}
-		for _, ref := range f.References {
-			value.Evidence = append(value.Evidence, evidence.Reference{
-				APIVersion:      ref.APIVersion,
-				Kind:            ref.Identity.Kind,
-				Namespace:       ref.Identity.Namespace,
-				Name:            ref.Identity.Name,
-				UID:             ref.Identity.UID,
-				ResourceVersion: stringValue(ref.ResourceVersion),
-				CollectedAt:     *ref.CollectedAt.Value,
-				Field:           ref.Field,
-			})
+		value, err := ProjectFinding(f, missing[f.Rule])
+		if err != nil {
+			return report, err
 		}
 		report.Findings = append(report.Findings, value)
 	}
 	return report, nil
+}
+
+// ProjectFinding retains the shared identity for checks, diagnosis and inspection.
+func ProjectFinding(f diagnose.Finding, missing []string) (Finding, error) {
+	key, keyErr := f.Key()
+	if keyErr != nil {
+		return Finding{}, errors.New("invalid finding identity")
+	}
+	sum := sha256.Sum256([]byte(key))
+	severity := Warning
+	switch f.Severity {
+	case diagnose.SeverityInfo:
+		severity = Info
+	case diagnose.SeverityError, diagnose.SeverityCritical:
+		severity = Error
+	}
+	value := Finding{
+		ID:              string(f.Rule) + ":" + hex.EncodeToString(sum[:16]),
+		RuleID:          string(f.Rule),
+		Subsubject:      f.Subsubject,
+		Severity:        severity,
+		Summary:         f.Subject.Kind + " " + f.Subject.Namespace + "/" + f.Subject.Name,
+		Description:     f.Summary,
+		Evidence:        []evidence.Reference{},
+		SuggestedChecks: []string{suggestedCheck(f.Rule, f.Subsubject)},
+		MissingEvidence: append([]string{}, missing...),
+	}
+	for _, ref := range f.References {
+		if ref.CollectedAt.Value == nil {
+			return Finding{}, errors.New("finding lacks a collection time")
+		}
+		value.Evidence = append(value.Evidence, evidence.Reference{
+			APIVersion:      ref.APIVersion,
+			Kind:            ref.Identity.Kind,
+			Namespace:       ref.Identity.Namespace,
+			Name:            ref.Identity.Name,
+			UID:             ref.Identity.UID,
+			ResourceVersion: stringValue(ref.ResourceVersion),
+			CollectedAt:     *ref.CollectedAt.Value,
+			Field:           ref.Field,
+		})
+	}
+	return value, nil
 }
 
 func stringValue(value shared.Text) string {
@@ -222,6 +230,18 @@ func suggestedCheck(rule diagnose.RuleID, subsubject string) string {
 		return conditionCheck(subsubject)
 	}
 	switch rule {
+	case diagnose.RuleConfigConnection:
+		return "Inspect the connection's Ready condition and last successful sync before diagnosing its policies."
+	case diagnose.RuleConfigPolicy:
+		return "Inspect the applied policy generation and the selected connection's Ready condition."
+	case diagnose.RuleConfigDrift:
+		return "Review the reported action and differing fields against the applied policy."
+	case diagnose.RuleConfigPrune:
+		return "Review spec.deletionPolicy before removing this policy from Git."
+	case diagnose.RuleConfigPaused:
+		return "Check the intended pause in the applied configuration before expecting a new sync."
+	case diagnose.RuleConfigDeleting:
+		return "Inspect the deletion request and remaining finalizers with the resource owner."
 	case diagnose.RuleAvailability:
 		return "Inspect current resource and Available condition acknowledgement."
 	case diagnose.RuleWorkload, diagnose.RulePod:
@@ -241,11 +261,7 @@ func suggestedCheck(rule diagnose.RuleID, subsubject string) string {
 	}
 }
 
-func StatusAttention(snapshot evidence.Snapshot) ([]evidence.Attention, error) {
-	report, err := Analyze(snapshot, StatusPolicy(snapshot.CompletedAt))
-	if err != nil {
-		return nil, err
-	}
+func StatusAttention(report Report) []evidence.Attention {
 	result := []evidence.Attention{}
 	for _, f := range report.Findings {
 		result = append(result, evidence.Attention{
@@ -260,7 +276,7 @@ func StatusAttention(snapshot evidence.Snapshot) ([]evidence.Attention, error) {
 			)
 		}
 	}
-	return result, nil
+	return result
 }
 
 // conditionCheck suggests the next step for a recognized operator condition.

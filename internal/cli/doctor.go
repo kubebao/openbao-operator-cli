@@ -13,7 +13,7 @@ import (
 )
 
 func newDoctorCommand(info buildinfo.Info, term *terminal) *cobra.Command {
-	options := collect.Options{RequestTimeout: 30 * time.Second, UserAgent: "kubebao/" + info.Version}
+	options := term.access(info)
 	output, failOn := "text", "warning"
 	verbose := false
 	bundlePath := ""
@@ -26,10 +26,10 @@ func newDoctorCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 			"Doctor is read-only. Rules run on collected Kubernetes evidence, never on live OpenBao probes,\n" +
 			"and evidence that could not be read is reported as unknown. Use --bundle to diagnose a\n" +
 			"support bundle offline.",
-		Example: "  kubebao doctor prod -n security\n" +
-			"  kubebao doctor prod -n security --verbose\n" +
-			"  kubebao doctor prod -n security --fail-on error --max-backup-age 48h\n" +
-			"  kubebao doctor --bundle prod-support.tar.gz",
+		Example: "  kubebao cluster doctor prod -n security\n" +
+			"  kubebao cluster doctor prod -n security --verbose\n" +
+			"  kubebao cluster doctor prod -n security --fail-on error --max-backup-age 48h\n" +
+			"  kubebao cluster doctor --bundle prod-support.tar.gz",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			if output != "text" && output != "json" {

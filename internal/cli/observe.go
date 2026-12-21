@@ -14,8 +14,8 @@ import (
 )
 
 func newObserveCommand(info buildinfo.Info, term *terminal) *cobra.Command {
-	access := collect.Options{RequestTimeout: 30 * time.Second, UserAgent: "kubebao/" + info.Version}
-	options := control.Options{WaitTimeout: 2 * time.Minute, PollInterval: 2 * time.Second}
+	access := term.access(info)
+	options := control.Options{WaitTimeout: defaultWaitTimeout, PollInterval: defaultPollInterval}
 	output := "text"
 	command := &cobra.Command{
 		Use: "observe --request-file FILE", Short: "Verify a saved control request with reads only",
@@ -23,7 +23,7 @@ func newObserveCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 			"The original cluster origin, UID, field value, and restart marker remain pinned.\n" +
 			"This command never submits a change or resumes reconciliation. A saved request records\n" +
 			"intent; it does not prove API acceptance or attribute the current state to that request.",
-		Example: "  kubebao observe --request-file restart.json --kubeconfig ./config --context prod --wait",
+		Example: "  kubebao cluster observe --request-file restart.json --kubeconfig ./config --context prod --wait",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			if output != "text" && output != "json" {
@@ -64,7 +64,7 @@ func newObserveCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 	flags.StringVarP(&output, "output", "o", output, "Output format: text or json")
 	flags.BoolVar(&options.Wait, "wait", false, "Poll with reads until the saved request is observed or blocked")
 	flags.DurationVar(&options.WaitTimeout, "wait-timeout", options.WaitTimeout, "Maximum duration of observation")
-	flags.DurationVar(&options.PollInterval, "poll-interval", options.PollInterval, "Delay between checks; minimum 100ms")
+	addPollInterval(command, &options.PollInterval)
 	completeOutput(command)
 	return command
 }
@@ -76,11 +76,12 @@ func writeObservation(command *cobra.Command, term *terminal, client *collect.Cl
 	text := control.TextOptions{Width: out.Width()}
 	code, result := 0, ""
 	var err error
+	started := time.Now().UTC()
 	if request.Restart != nil {
 		report := control.ObserveRestart(command.Context(), client, *request.Restart, options)
 		code, result = report.ExitCode, report.ResultCode
 		if output == "json" {
-			err = writeJSON(command.OutOrStdout(), report)
+			err = writeRestartJSON(command, started, report)
 		} else {
 			err = control.WriteRestartText(out, report, text)
 		}
@@ -89,7 +90,7 @@ func writeObservation(command *cobra.Command, term *terminal, client *collect.Cl
 		report := control.Observe(command.Context(), client, *request.Control, options)
 		code, result = report.ExitCode, report.ResultCode
 		if output == "json" {
-			err = writeJSON(command.OutOrStdout(), report)
+			err = writeControlJSON(command, started, report)
 		} else {
 			err = control.WriteText(out, report, options, text)
 		}

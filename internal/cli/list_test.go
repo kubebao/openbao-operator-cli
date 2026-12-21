@@ -60,14 +60,19 @@ func TestListShowsClustersInTheSelectedNamespace(t *testing.T) {
 	t.Parallel()
 	server := listServer(t, false)
 	var stdout, stderr bytes.Buffer
-	if code := Execute(context.Background(), []string{"list", "--kubeconfig", statusConfig(t, server.URL)}, &stdout, &stderr); code != 0 {
+	if code := Execute(
+		context.Background(),
+		[]string{"cluster", "list", "--kubeconfig", statusConfig(t, server.URL)},
+		&stdout,
+		&stderr,
+	); code != 0 {
 		t.Fatalf("exit %d; stderr %s", code, &stderr)
 	}
 	text := stdout.String()
 	for _, want := range []string{
 		"OpenBaoClusters  namespace context-namespace · context fixture",
 		"NAME   VERSION  VOTERS  AVAILABLE  RECONCILIATION  MAINTENANCE  ATTENTION",
-		"kubebao status prod -n context-namespace --context fixture",
+		"kubebao cluster status prod -n context-namespace --api-group openbao.org --context fixture --kubeconfig",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in:\n%s", want, text)
@@ -86,7 +91,7 @@ func TestListAllNamespacesJSON(t *testing.T) {
 	t.Parallel()
 	server := listServer(t, false)
 	var stdout, stderr bytes.Buffer
-	args := []string{"ls", "-A", "-o", "json", "--color", "always", "--kubeconfig", statusConfig(t, server.URL)}
+	args := []string{"cluster", "ls", "-A", "-o", "json", "--color", "always", "--kubeconfig", statusConfig(t, server.URL)}
 	if code := Execute(context.Background(), args, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d; stderr %s", code, &stderr)
 	}
@@ -114,7 +119,7 @@ func TestListDeniedIsIncompleteWithoutProviderText(t *testing.T) {
 	t.Parallel()
 	server := listServer(t, true)
 	var stdout, stderr bytes.Buffer
-	code := Execute(context.Background(), []string{"list", "--kubeconfig", statusConfig(t, server.URL)}, &stdout, &stderr)
+	code := Execute(context.Background(), []string{"cluster", "list", "--kubeconfig", statusConfig(t, server.URL)}, &stdout, &stderr)
 	if code != 3 || !strings.Contains(stdout.String(), "permission denied") || strings.Contains(stdout.String()+stderr.String(), "CANARY") {
 		t.Fatalf("denied list: exit %d; stdout %s; stderr %s", code, &stdout, &stderr)
 	}
@@ -125,9 +130,10 @@ func TestClusterNameCompletion(t *testing.T) {
 	server := listServer(t, false)
 	config := statusConfig(t, server.URL)
 	for _, args := range [][]string{
-		{"__complete", "status", "--kubeconfig", config, ""},
-		{"__complete", "maintenance", "enable", "--kubeconfig", config, ""},
-		{"__complete", "restart", "--kubeconfig", config, "st"},
+		{"__complete", "cluster", "status", "--kubeconfig", config, ""},
+		{"__complete", "cluster", "check", "--kubeconfig", config, ""},
+		{"__complete", "cluster", "maintenance", "enable", "--kubeconfig", config, ""},
+		{"__complete", "cluster", "restart", "--kubeconfig", config, "st"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := Execute(context.Background(), args, &stdout, &stderr); code != 0 {
@@ -145,7 +151,7 @@ func TestClusterNameCompletion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := Execute(
 		context.Background(),
-		[]string{"__complete", "status", "prod", "--kubeconfig", config, ""},
+		[]string{"__complete", "cluster", "status", "prod", "--kubeconfig", config, ""},
 		&stdout,
 		&stderr,
 	); code != 0 ||
@@ -161,10 +167,17 @@ func TestFlagCompletionAndUnreachableClusters(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"__complete", "status", "--kubeconfig", config, "--context", ""}, "alternate|fixture|:4"},
-		{[]string{"__complete", "doctor", "--fail-on", ""}, "info|warning|error|none|:4"},
-		{[]string{"__complete", "list", "--color", ""}, "auto|always|never|:4"},
-		{[]string{"__complete", "pause", "--kubeconfig", config, ""}, ":4"},
+		{[]string{"__complete", "cluster", "status", "--kubeconfig", config, "--context", ""}, "alternate|fixture|:4"},
+		{[]string{"__complete", "cluster", "doctor", "--fail-on", ""}, "info|warning|error|none|:4"},
+		{[]string{"__complete", "cluster", "list", "--color", ""}, "auto|always|never|:4"},
+		{[]string{"__complete", "cluster", "pause", "--kubeconfig", config, ""}, ":4"},
+		{[]string{"__complete", "cluster", "check", "--require", ""}, "available|latest-backup-tested|:4"},
+		{[]string{"__complete", "config", "check", "--require", ""}, "match|:4"},
+		{[]string{"__complete", "config", "status", ""}, "policy/|connection/|:6"},
+		{[]string{"__complete", "config", "check", ""}, "policy/|:6"},
+		{[]string{"__complete", "config", "doctor", "--fail-on", ""}, "info|warning|error|none|:4"},
+		{[]string{"__complete", "config", "adoption", "verify", "--mode", ""}, "Observe|Enforce|:4"},
+		{[]string{"__complete", "config", "status", "--kubeconfig", config, "policy/"}, ":4"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := Execute(context.Background(), tc.args, &stdout, &stderr); code != 0 {
@@ -179,15 +192,24 @@ func TestFlagCompletionAndUnreachableClusters(t *testing.T) {
 func TestEveryReportingCommandCompletesOutput(t *testing.T) {
 	t.Parallel()
 	for _, path := range [][]string{
-		{"list"},
-		{"status"},
-		{"doctor"},
-		{"support-bundle"},
-		{"pause"},
-		{"resume"},
-		{"maintenance", "enable"},
-		{"maintenance", "disable"},
-		{"restart"},
+		{"cluster", "list"},
+		{"cluster", "status"},
+		{"cluster", "doctor"},
+		{"cluster", "support-bundle"},
+		{"cluster", "pause"},
+		{"cluster", "resume"},
+		{"cluster", "maintenance", "enable"},
+		{"cluster", "maintenance", "disable"},
+		{"cluster", "restart"},
+		{"cluster", "check"},
+		{"cluster", "observe"},
+		{"config", "list", "policies"},
+		{"config", "list", "connections"},
+		{"config", "status"},
+		{"config", "doctor"},
+		{"config", "check"},
+		{"config", "adoption", "compare"},
+		{"config", "adoption", "verify"},
 		{"version"},
 	} {
 		var stdout, stderr bytes.Buffer
@@ -220,4 +242,35 @@ func squeezeText(text string) string {
 		lines[i] = strings.Join(strings.Fields(line), " ")
 	}
 	return strings.Join(lines, "\n")
+}
+
+func TestEmptyAndDeniedListsNeverShareTheSameConclusion(t *testing.T) {
+	t.Parallel()
+	for _, denied := range []bool{false, true} {
+		backend := listServer(t, denied)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !denied && strings.HasSuffix(r.URL.Path, "/openbaoclusters") {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(
+					w,
+					`{"kind":"OpenBaoClusterList","apiVersion":"openbao.org/v1alpha1","metadata":{"resourceVersion":"1"},"items":[]}`,
+				)
+				return
+			}
+			backend.Config.Handler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(server.Close)
+		var out, errOut bytes.Buffer
+		args := []string{"cluster", "list", "--kubeconfig", statusConfig(t, server.URL)}
+		code := execute(t.Context(), "kubectl-kubebao", args, &out, &errOut)
+		text := out.String()
+		if denied {
+			if code != 3 || strings.Contains(text, "No OpenBaoClusters") || !strings.Contains(text, "permission denied") {
+				t.Fatalf("denied list returned %d: %s", code, text)
+			}
+		} else if code != 0 || !strings.Contains(text, "No OpenBaoClusters") ||
+			!strings.Contains(text, "kubectl kubebao cluster list -A --api-group openbao.org --context fixture --kubeconfig") {
+			t.Fatalf("empty list returned %d: %s", code, text)
+		}
+	}
 }

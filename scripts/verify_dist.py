@@ -166,7 +166,8 @@ def source_smoke(directory, metadata):
         info = json.loads(result.stdout)
         if result.stderr or info["version"] != f"v{metadata['version']}" or info["commit"] != metadata["commit"]:
             raise ValueError("Source build does not report the expected version and commit.")
-        subprocess.run([str(binary), "doctor", "--help"], env=env, check=True, stdout=subprocess.DEVNULL)
+        for path in (["cluster", "doctor"], ["config", "check"]):
+            subprocess.run([str(binary), *path, "--help"], env=env, check=True, stdout=subprocess.DEVNULL)
     print("Built and exercised the checksummed source archive without Apple credentials.")
 
 
@@ -208,10 +209,11 @@ def smoke(directory, metadata, require_kubectl=False, check_krew=False):
                 "version": f"v{metadata['version']}", "commit": metadata["commit"], "os": goos, "arch": goarch,
             }.items()):
                 raise ValueError("Archive version output does not match build metadata.")
-            result = subprocess.run(command + ["doctor", "--help"], env=env, capture_output=True, text=True, check=True)
-            expected = "kubectl kubebao doctor" if command != commands[0] else "kubebao doctor"
-            if result.stderr or expected not in result.stdout:
-                raise ValueError("Invocation help does not match the executable name.")
+            invocation = "kubectl kubebao" if command != commands[0] else "kubebao"
+            for path in (["cluster", "doctor"], ["config", "check"], ["config", "adoption", "compare"]):
+                result = subprocess.run([*command, *path, "--help"], env=env, capture_output=True, text=True, check=True)
+                if result.stderr or f"{invocation} {' '.join(path)}" not in result.stdout:
+                    raise ValueError("Invocation help does not match the executable name.")
         completion_smoke(helper, env)
         if check_krew:
             completion_smoke(krew_root / f"store/kubebao/v{metadata['version']}/{COMPLETION_HELPER}", env)
@@ -223,11 +225,12 @@ def smoke(directory, metadata, require_kubectl=False, check_krew=False):
 
 def completion_smoke(helper, env):
     """kubectl runs the helper with the words to complete; it must reach kubectl-kubebao on PATH."""
-    result = subprocess.run([str(helper), "maintenance", ""], env=env, capture_output=True, text=True, check=True)
-    lines = result.stdout.splitlines()
-    # Cobra always reports the directive on stderr for debugging; shells discard it.
-    if "Error" in result.stderr or not {"enable", "disable"}.issubset({line.split("\t")[0] for line in lines}) or lines[-1] != ":4":
-        raise ValueError(f"Completion helper did not complete plugin commands: {helper}")
+    for path, want in ((["cluster", "maintenance"], {"enable", "disable"}), (["config", "list"], {"policies", "connections"})):
+        result = subprocess.run([str(helper), *path, ""], env=env, capture_output=True, text=True, check=True)
+        lines = result.stdout.splitlines()
+        # Cobra reports the directive on stderr for debugging. Shells discard it.
+        if "Error" in result.stderr or not want.issubset({line.split("\t")[0] for line in lines}) or lines[-1] != ":4":
+            raise ValueError(f"Completion helper did not complete {' '.join(path)}: {helper}")
 
 
 def main():

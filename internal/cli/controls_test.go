@@ -276,13 +276,13 @@ func TestControlsSubmitOnlyTheSelectedFieldAndGroup(t *testing.T) {
 	t.Parallel()
 	for _, group := range []string{"kubebao.org", "openbao.org"} {
 		commands := [][]string{
-			{"pause", "prod"},
-			{"resume", "prod"},
-			{"maintenance", "enable", "prod"},
-			{"maintenance", "disable", "prod"},
+			{"cluster", "pause", "prod"},
+			{"cluster", "resume", "prod"},
+			{"cluster", "maintenance", "enable", "prod"},
+			{"cluster", "maintenance", "disable", "prod"},
 		}
 		for _, args := range commands {
-			fixture := &controlFixture{group: group, paused: args[0] == "resume"}
+			fixture := &controlFixture{group: group, paused: args[1] == "resume"}
 			code, report := executeControl(t, fixture, args...)
 			if code != 0 || report.Submission == nil || report.Submission.Outcome != operations.OutcomeAccepted ||
 				report.Assessment != nil ||
@@ -305,14 +305,14 @@ func TestControlsDryRunAndRejectionDoNotWaitOrRetry(t *testing.T) {
 		{403, operations.OutcomeDenied}, {409, operations.OutcomeConflict}, {422, operations.OutcomeInvalid},
 	} {
 		fixture := &controlFixture{status: tc.status}
-		code, report := executeControl(t, fixture, "pause", "prod", "--wait")
+		code, report := executeControl(t, fixture, "cluster", "pause", "prod", "--wait")
 		if code != 1 || report.Submission == nil || report.Submission.Outcome != tc.want || report.Assessment != nil ||
 			fixture.patches.Load() != 1 {
 			t.Fatalf("rejection: code=%d report=%+v", code, report)
 		}
 	}
 	fixture := &controlFixture{}
-	code, report := executeControl(t, fixture, "pause", "prod", "--dry-run")
+	code, report := executeControl(t, fixture, "cluster", "pause", "prod", "--dry-run")
 	paused, _, generation := fixture.state()
 	if code != 0 || report.Submission.Outcome != operations.OutcomeDryRunAccepted || paused || generation != 1 {
 		t.Fatal("dry-run persisted or lost hypothetical classification")
@@ -322,7 +322,7 @@ func TestControlsDryRunAndRejectionDoNotWaitOrRetry(t *testing.T) {
 func TestControlWaitSeparatesUnknownAcceptanceAndObservation(t *testing.T) {
 	t.Parallel()
 	fixture := &controlFixture{unknown: true}
-	code, report := executeControl(t, fixture, "pause", "prod", "--wait")
+	code, report := executeControl(t, fixture, "cluster", "pause", "prod", "--wait")
 	if code != 0 || report.ResultCode != "observed" || report.Submission.Outcome != operations.OutcomeUnknown ||
 		report.Assessment == nil || report.Assessment.State != operations.AssessmentObserved || fixture.patches.Load() != 1 {
 		t.Fatalf("unknown submission: code=%d report=%+v", code, report)
@@ -333,7 +333,7 @@ func TestMaintenanceWaitRequiresWorkloadsAndNeverResumes(t *testing.T) {
 	t.Parallel()
 	for _, paused := range []bool{false, true} {
 		fixture := &controlFixture{paused: paused}
-		code, report := executeControl(t, fixture, "maintenance", "enable", "prod", "--wait")
+		code, report := executeControl(t, fixture, "cluster", "maintenance", "enable", "prod", "--wait")
 		want := 0
 		if paused {
 			want = 3
@@ -351,7 +351,7 @@ func TestMaintenanceWaitRequiresWorkloadsAndNeverResumes(t *testing.T) {
 func TestUnknownSubmissionWithoutWaitRemainsUnknown(t *testing.T) {
 	t.Parallel()
 	fixture := &controlFixture{unknown: true}
-	code, report := executeControl(t, fixture, "pause", "prod")
+	code, report := executeControl(t, fixture, "cluster", "pause", "prod")
 	if code != 3 || report.ResultCode != "unknown" || report.Assessment != nil || fixture.patches.Load() != 1 {
 		t.Fatalf("unknown submission was retried or treated as failure: code=%d report=%+v", code, report)
 	}
@@ -365,7 +365,7 @@ func TestControlCancellationBeforeCollectionCannotSubmit(t *testing.T) {
 	cancel()
 	var stdout, stderr bytes.Buffer
 	code := Execute(ctx, []string{
-		"pause", "prod", "--kubeconfig", statusConfig(t, server.URL),
+		"cluster", "pause", "prod", "--kubeconfig", statusConfig(t, server.URL),
 		"--api-group", fixture.group, "--wait", "-o", "json",
 	}, &stdout, &stderr)
 	var report control.Report
@@ -376,7 +376,19 @@ func TestControlCancellationBeforeCollectionCannotSubmit(t *testing.T) {
 
 func TestMaintenanceDeniedWorkloadsCannotEstablishObservation(t *testing.T) {
 	fixture := &controlFixture{deniedWorkloads: true}
-	code, report := executeControl(t, fixture, "maintenance", "enable", "prod", "--wait", "--wait-timeout", "1s", "--poll-interval", "5s")
+	code, report := executeControl(
+		t,
+		fixture,
+		"cluster",
+		"maintenance",
+		"enable",
+		"prod",
+		"--wait",
+		"--wait-timeout",
+		"1s",
+		"--poll-interval",
+		"5s",
+	)
 	if code != 3 || report.Assessment == nil || report.Assessment.State != operations.AssessmentInsufficient ||
 		report.Submission.Outcome != operations.OutcomeAccepted || fixture.patches.Load() != 1 {
 		t.Fatalf("denied workloads became verified propagation: code=%d report=%+v", code, report)
@@ -387,7 +399,7 @@ func TestControlWaitStopsOnReplacementOrTimeout(t *testing.T) {
 	for _, replacement := range []bool{false, true} {
 		fixture := &controlFixture{replacement: replacement, stalled: !replacement}
 		started := time.Now()
-		code, report := executeControl(t, fixture, "pause", "prod", "--wait", "--wait-timeout", "1s", "--poll-interval", "5s")
+		code, report := executeControl(t, fixture, "cluster", "pause", "prod", "--wait", "--wait-timeout", "1s", "--poll-interval", "5s")
 		want := "wait_incomplete"
 		if replacement {
 			want = "resource_replaced"
@@ -401,7 +413,7 @@ func TestControlWaitStopsOnReplacementOrTimeout(t *testing.T) {
 func TestControlFlagsFailBeforeCredentialLoading(t *testing.T) {
 	t.Parallel()
 	for _, extra := range [][]string{{"--dry-run", "--wait"}, {"--poll-interval", "1ms"}, {"--wait-timeout", "0s"}} {
-		args := append([]string{"pause", "prod", "--kubeconfig", "/does/not/exist"}, extra...)
+		args := append([]string{"cluster", "pause", "prod", "--kubeconfig", "/does/not/exist"}, extra...)
 		var stdout, stderr bytes.Buffer
 		if code := Execute(
 			context.Background(),
@@ -419,7 +431,7 @@ func TestControlTextAndOutputFailureKeepSubmissionSeparate(t *testing.T) {
 	t.Parallel()
 	fixture := &controlFixture{}
 	server := fixture.serve(t)
-	args := []string{"pause", "prod", "--dry-run", "--kubeconfig", statusConfig(t, server.URL), "--api-group", fixture.group}
+	args := []string{"cluster", "pause", "prod", "--dry-run", "--kubeconfig", statusConfig(t, server.URL), "--api-group", fixture.group}
 	var stdout, stderr bytes.Buffer
 	if code := Execute(context.Background(), args, &stdout, &stderr); code != 0 ||
 		!strings.Contains(stdout.String(), "Dry run: the API server would accept spec.paused = true") ||

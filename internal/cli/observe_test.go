@@ -60,10 +60,10 @@ func TestObserveControlsReadsOnlyAndRetainsOriginalPlan(t *testing.T) {
 	t.Parallel()
 	for _, group := range []string{"openbao.org", "kubebao.org"} {
 		for _, command := range [][]string{
-			{"pause", "prod"},
-			{"resume", "prod"},
-			{"maintenance", "enable", "prod"},
-			{"maintenance", "disable", "prod"},
+			{"cluster", "pause", "prod"},
+			{"cluster", "resume", "prod"},
+			{"cluster", "maintenance", "enable", "prod"},
+			{"cluster", "maintenance", "disable", "prod"},
 		} {
 			t.Run(group+"/"+strings.Join(command, "-"), func(t *testing.T) {
 				f := &controlFixture{group: group, unknown: true}
@@ -75,7 +75,7 @@ func TestObserveControlsReadsOnlyAndRetainsOriginalPlan(t *testing.T) {
 					t.Fatalf("expected unknown submission: %d %+v", code, original)
 				}
 				before := privateRequestContents(t, file, config, server.URL)
-				code, result := observationCall(t, config, "observe", "--request-file", file)
+				code, result := observationCall(t, config, "cluster", "observe", "--request-file", file)
 				if code != 0 || result.ResultCode != "observed" || !result.ReadOnly || result.Submission != nil ||
 					result.Assessment == nil || !bytes.Equal(result.Plan, original.Plan) || f.patches.Load() != 1 {
 					t.Fatalf("read-only observation: %d %+v patches=%d", code, result, f.patches.Load())
@@ -97,7 +97,7 @@ func TestObserveControlIncompleteAndBlockedEvidenceCannotSubmit(t *testing.T) {
 			f := &controlFixture{}
 			server := f.serve(t)
 			config, file := statusConfig(t, server.URL), filepath.Join(t.TempDir(), "request.json")
-			_, _ = observationCall(t, config, "maintenance", "enable", "prod", "--api-group", f.group, "--request-file", file)
+			_, _ = observationCall(t, config, "cluster", "maintenance", "enable", "prod", "--api-group", f.group, "--request-file", file)
 			f.mu.Lock()
 			switch scenario {
 			case "replacement":
@@ -110,7 +110,7 @@ func TestObserveControlIncompleteAndBlockedEvidenceCannotSubmit(t *testing.T) {
 				f.stalled = true
 			}
 			f.mu.Unlock()
-			args := []string{"observe", "--request-file", file}
+			args := []string{"cluster", "observe", "--request-file", file}
 			want := "observation_incomplete"
 			switch scenario {
 			case "replacement":
@@ -118,7 +118,7 @@ func TestObserveControlIncompleteAndBlockedEvidenceCannotSubmit(t *testing.T) {
 			case "paused":
 				want = "observation_blocked"
 			case "timeout":
-				args = append(args, "--wait", "--wait-timeout", "50ms", "--poll-interval", "100ms")
+				args = append(args, "--wait", "--wait-timeout", "1s", "--poll-interval", "5s")
 				want = "wait_incomplete"
 			}
 			code, result := observationCall(t, config, args...)
@@ -140,7 +140,7 @@ func TestObserveRestartUsesSavedMarkerWithoutAnotherPatch(t *testing.T) {
 			f := &restartFixture{unknown: true}
 			server := f.serve(t)
 			config, file := statusConfig(t, server.URL), filepath.Join(t.TempDir(), "restart.json")
-			_, original := observationCall(t, config, "restart", "prod", "--api-group", f.group, "--request-file", file)
+			_, original := observationCall(t, config, "cluster", "restart", "prod", "--api-group", f.group, "--request-file", file)
 			saved, err := control.ReadRequest(context.Background(), file)
 			if err != nil {
 				t.Fatal(err)
@@ -159,7 +159,12 @@ func TestObserveRestartUsesSavedMarkerWithoutAnotherPatch(t *testing.T) {
 			}
 			f.mu.Unlock()
 			var stdout, stderr bytes.Buffer
-			code := Execute(ctx, []string{"observe", "--request-file", file, "--kubeconfig", config, "-o", "json"}, &stdout, &stderr)
+			code := Execute(
+				ctx,
+				[]string{"cluster", "observe", "--request-file", file, "--kubeconfig", config, "-o", "json"},
+				&stdout,
+				&stderr,
+			)
 			var result control.RestartReport
 			if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
 				t.Fatalf("decode: %v stdout=%s stderr=%s", err, &stdout, &stderr)
@@ -184,11 +189,11 @@ func TestObserveRejectsWrongOriginBeforeNetworkReads(t *testing.T) {
 	f := &controlFixture{}
 	server := f.serve(t)
 	config, file := statusConfig(t, server.URL), filepath.Join(t.TempDir(), "request.json")
-	_, _ = observationCall(t, config, "pause", "prod", "--api-group", f.group, "--request-file", file)
+	_, _ = observationCall(t, config, "cluster", "pause", "prod", "--api-group", f.group, "--request-file", file)
 	var requests atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); http.NotFound(w, nil) }))
 	defer other.Close()
-	code, report := observationCall(t, statusConfig(t, other.URL), "observe", "--request-file", file)
+	code, report := observationCall(t, statusConfig(t, other.URL), "cluster", "observe", "--request-file", file)
 	if code != 1 || report.ResultCode != "invalid_request_target" || requests.Load() != 0 || f.patches.Load() != 1 {
 		t.Fatalf("wrong origin read: %d %+v requests=%d", code, report, requests.Load())
 	}
@@ -199,7 +204,7 @@ func TestSavedRequestValidationAndFileSafetyPrecedeCredentials(t *testing.T) {
 	f := &controlFixture{}
 	server := f.serve(t)
 	file := filepath.Join(t.TempDir(), "request.json")
-	_, _ = observationCall(t, statusConfig(t, server.URL), "pause", "prod", "--api-group", f.group, "--request-file", file)
+	_, _ = observationCall(t, statusConfig(t, server.URL), "cluster", "pause", "prod", "--api-group", f.group, "--request-file", file)
 	//nolint:gosec // The fixture writes this request in t.TempDir.
 	valid, err := os.ReadFile(file)
 	if err != nil {
@@ -242,7 +247,12 @@ func TestSavedRequestValidationAndFileSafetyPrecedeCredentials(t *testing.T) {
 func assertRejectedRequest(t *testing.T, path string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := Execute(context.Background(), []string{"observe", "--request-file", path, "--kubeconfig", "/missing/config"}, &stdout, &stderr)
+	code := Execute(
+		context.Background(),
+		[]string{"cluster", "observe", "--request-file", path, "--kubeconfig", "/missing/config"},
+		&stdout,
+		&stderr,
+	)
 	if code != 1 || stdout.Len() != 0 || strings.Contains(stderr.String(), "kubeconfig") ||
 		strings.Contains(stderr.String(), "PRIVATE_REQUEST_CANARY") {
 		t.Fatalf("invalid request reached credentials or leaked input: %d stdout=%s stderr=%s", code, &stdout, &stderr)
@@ -258,10 +268,10 @@ func TestRequestOutputAndDryRunCannotSubmit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"pause", "prod", "--request-file", file},
-		{"pause", "prod", "--request-file", ""},
-		{"restart", "prod", "--request-file", filepath.Join(file, "child")},
-		{"pause", "prod", "--request-file", file + "new", "--dry-run"},
+		{"cluster", "pause", "prod", "--request-file", file},
+		{"cluster", "pause", "prod", "--request-file", ""},
+		{"cluster", "restart", "prod", "--request-file", filepath.Join(file, "child")},
+		{"cluster", "pause", "prod", "--request-file", file + "new", "--dry-run"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := Execute(context.Background(), append(args, "--kubeconfig", statusConfig(t, server.URL)), &stdout, &stderr); code != 1 {
@@ -299,7 +309,17 @@ func TestRequestIsSavedBeforePatchAndSaveFailurePreventsPatch(t *testing.T) {
 			}
 		}
 		server := f.serve(t)
-		code, result := observationCall(t, statusConfig(t, server.URL), "pause", "prod", "--api-group", f.group, "--request-file", file)
+		code, result := observationCall(
+			t,
+			statusConfig(t, server.URL),
+			"cluster",
+			"pause",
+			"prod",
+			"--api-group",
+			f.group,
+			"--request-file",
+			file,
+		)
 		if collide {
 			if code != 1 || result.ResultCode != "request_not_saved" || f.patches.Load() != 0 {
 				t.Fatalf("save failure submitted request: %d %+v", code, result)
@@ -333,10 +353,10 @@ func TestObserveScopeFlagsFailBeforeCredentialLoading(t *testing.T) {
 	f := &controlFixture{}
 	server := f.serve(t)
 	file := filepath.Join(t.TempDir(), "request.json")
-	_, _ = observationCall(t, statusConfig(t, server.URL), "pause", "prod", "--api-group", f.group, "--request-file", file)
+	_, _ = observationCall(t, statusConfig(t, server.URL), "cluster", "pause", "prod", "--api-group", f.group, "--request-file", file)
 	for _, extra := range [][]string{{"-n", "other"}, {"--api-group", "openbao.org"}, {"--dry-run"}} {
 		var stdout, stderr bytes.Buffer
-		args := append([]string{"observe", "--request-file", file, "--kubeconfig", "/missing/config"}, extra...)
+		args := append([]string{"cluster", "observe", "--request-file", file, "--kubeconfig", "/missing/config"}, extra...)
 		if code := Execute(context.Background(), args, &stdout, &stderr); code != 1 ||
 			strings.Contains(stderr.String(), "cannot load kubeconfig") || stdout.Len() != 0 {
 			t.Fatalf("invalid scope reached credentials: %d stdout=%s stderr=%s", code, &stdout, &stderr)
@@ -354,8 +374,8 @@ func TestReadOnlyObservationTextAndOutputFailure(t *testing.T) {
 	f := &controlFixture{stalled: true}
 	server := f.serve(t)
 	config, file := statusConfig(t, server.URL), filepath.Join(t.TempDir(), "request.json")
-	_, _ = observationCall(t, config, "pause", "prod", "--api-group", f.group, "--request-file", file)
-	args := []string{"observe", "--request-file", file, "--kubeconfig", config}
+	_, _ = observationCall(t, config, "cluster", "pause", "prod", "--api-group", f.group, "--request-file", file)
+	args := []string{"cluster", "observe", "--request-file", file, "--kubeconfig", config}
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), args, &stdout, &stderr)
 	if code != 3 || !strings.Contains(stdout.String(), "Read-only observation.") || strings.Contains(stdout.String(), "was submitted") ||
@@ -379,8 +399,8 @@ func TestObserveWaitDiscardsEarlierAssessmentAfterReplacement(t *testing.T) {
 	}
 	server := f.serve(t)
 	config, file := statusConfig(t, server.URL), filepath.Join(t.TempDir(), "request.json")
-	_, _ = observationCall(t, config, "pause", "prod", "--api-group", f.group, "--request-file", file)
-	code, result := observationCall(t, config, "observe", "--request-file", file, "--wait", "--poll-interval", "100ms")
+	_, _ = observationCall(t, config, "cluster", "pause", "prod", "--api-group", f.group, "--request-file", file)
+	code, result := observationCall(t, config, "cluster", "observe", "--request-file", file, "--wait", "--poll-interval", "100ms")
 	if code != 3 || result.ResultCode != "resource_replaced" || result.Assessment != nil || f.patches.Load() != 1 {
 		t.Fatalf("earlier assessment survived replacement: %d %+v", code, result)
 	}

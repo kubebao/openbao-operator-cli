@@ -28,7 +28,7 @@ func WriteText(writer io.Writer, report evidence.Snapshot, options TextOptions) 
 		options.Width = 100
 	}
 	var b strings.Builder
-	b.WriteString(heading(report.Target) + "\n")
+	b.WriteString(render.TargetHeading("OpenBaoCluster", report.Target) + "\n")
 	if o := report.Observation; o != nil {
 		if options.ValidationPath != "" {
 			writeRejected(&b, options.ValidationPath)
@@ -47,14 +47,6 @@ func WriteText(writer io.Writer, report evidence.Snapshot, options TextOptions) 
 		return fmt.Errorf("write status: %w", err)
 	}
 	return nil
-}
-
-func heading(target evidence.Target) string {
-	context := []string{"namespace " + target.Namespace}
-	if target.Context != "" {
-		context = append(context, "context "+target.Context)
-	}
-	return "OpenBaoCluster " + render.Bold(target.Name) + "  " + render.Faint(strings.Join(context, " · "))
 }
 
 func writeUnavailable(b *strings.Builder, report evidence.Snapshot, options TextOptions) {
@@ -103,8 +95,13 @@ func writeVerdict(b *strings.Builder, report evidence.Snapshot, options TextOpti
 		}
 		b.WriteString(render.Item(render.Unknown, doctor.RuleTitle(rule)+": "+why+"  "+render.Faint(rule), options.Width, "  ") + "\n")
 	}
-	if len(issues) > 0 {
-		b.WriteString(render.NextCommand("Check StatefulSets, Pods, and restores:", followUp("kubebao doctor", target), "  "))
+	if len(issues) > 0 || len(gaps) > 0 {
+		b.WriteString(
+			render.NextCommand("Check StatefulSets, Pods, and restores:", render.ClusterCommand(target, "doctor", target.Name), "  "),
+		)
+	} else {
+		b.WriteString(render.NextCommand("Verify availability for the applied generation",
+			render.ClusterCommand(target, "check", target.Name, "--require", "available"), "  "))
 	}
 }
 
@@ -123,6 +120,12 @@ func writeObservation(b *strings.Builder, report evidence.Snapshot, options Text
 		cluster = append(cluster, render.Field{Label: "Phase", Value: known(o.Phase)})
 	}
 	cluster = append(cluster, render.Field{Label: "Generation", Value: generation(o)})
+	if capture := report.NormalizedEvidence; capture != nil && len(capture.Clusters) == 1 {
+		if current := capture.Clusters[0].Observation; current != nil &&
+			(verbose || current.UpgradeStrategy.Value != nil || current.AcceptedUpgradeStrategy.Value != nil) {
+			cluster = append(cluster, render.StrategyFields(current.UpgradeStrategy, current.AcceptedUpgradeStrategy)...)
+		}
+	}
 	cluster = append(cluster, controllerErrors(o, verbose)...)
 	controls := controlFields(o, reference, verbose)
 	ops := operations(o, reference, verbose)
@@ -274,6 +277,9 @@ func writeFooter(b *strings.Builder, report evidence.Snapshot, verbose bool) {
 		if report.Target.UID != "" {
 			identity = append(identity, "UID "+report.Target.UID)
 		}
+		if o.ResourceVersion != "" {
+			identity = append(identity, "resource version "+o.ResourceVersion)
+		}
 		if len(identity) > 0 {
 			b.WriteString(render.Faint(strings.Join(identity, " · ")) + "\n")
 		}
@@ -422,18 +428,6 @@ func number(value *int64) string {
 		return "unknown"
 	}
 	return strconv.FormatInt(*value, 10)
-}
-
-// followUp builds a command for the same cluster, namespace, and context.
-func followUp(base string, target evidence.Target) string {
-	parts := []string{base, target.Name}
-	if target.Namespace != "" {
-		parts = append(parts, "-n", target.Namespace)
-	}
-	if target.Context != "" {
-		parts = append(parts, "--context", target.Context)
-	}
-	return strings.Join(parts, " ")
 }
 
 // splitAttention separates findings that need action from informational notes and from incomplete evaluations.

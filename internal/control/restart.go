@@ -5,15 +5,25 @@ import (
 	"errors"
 	"time"
 
+	shared "github.com/kubebao/openbao-operator-client/evidence"
 	"github.com/kubebao/openbao-operator-client/operations"
 
 	"github.com/kubebao/openbao-operator-cli/internal/collect"
 	"github.com/kubebao/openbao-operator-cli/internal/evidence"
 )
 
+// RestartStrategy preserves absence separately from the reported value.
+// It describes restrictions only and is never part of a saved restart plan.
+type RestartStrategy struct {
+	Requested shared.Text `json:"requested"`
+	Accepted  shared.Text `json:"accepted"`
+}
+
 // RestartReport separates a restart request from later rollout observations.
 // An observed rollout does not attribute Pod replacement to this request.
 type RestartReport struct {
+	Strategy         *RestartStrategy             `json:"strategy,omitempty"`
+	Blockers         []operations.RestartBlocker  `json:"blockers,omitempty"`
 	ReadOnly         bool                         `json:"readOnly,omitempty"`
 	RequestFile      string                       `json:"-"`
 	SchemaVersion    string                       `json:"schemaVersion"`
@@ -47,6 +57,7 @@ func RunRestart(ctx context.Context, client *collect.Client, options Options) Re
 		report.ResultCode, report.ExitCode = "invalid_restart_evidence", 3
 		if errors.Is(err, operations.ErrRestartBlocked) {
 			report.ResultCode = "restart_blocked"
+			report.restrictions(cluster)
 		}
 		return report
 	}
@@ -74,6 +85,11 @@ func RunRestart(ctx context.Context, client *collect.Client, options Options) Re
 	return waitRestart(ctx, client, options, report)
 }
 
+func (r *RestartReport) restrictions(cluster shared.Cluster) {
+	r.Blockers = operations.RestartBlockers(cluster)
+	r.Strategy = &RestartStrategy{Requested: cluster.UpgradeStrategy, Accepted: cluster.AcceptedUpgradeStrategy}
+}
+
 func waitRestart(ctx context.Context, client *collect.Client, options Options, report RestartReport) RestartReport {
 	ctx, cancel := context.WithTimeout(ctx, options.WaitTimeout)
 	defer cancel()
@@ -82,7 +98,7 @@ func waitRestart(ctx context.Context, client *collect.Client, options Options, r
 			report.ResultCode, report.ExitCode = "wait_incomplete", 3
 			return report
 		}
-		report.Assessment, report.AssessmentPolicy = nil, nil
+		report.Assessment, report.AssessmentPolicy, report.Blockers = nil, nil, nil
 		snapshot := client.Collect(ctx)
 		report.Target, report.Collection = snapshot.Target, snapshot.Collection
 		cluster, ok := observed(snapshot)
@@ -95,6 +111,7 @@ func waitRestart(ctx context.Context, client *collect.Client, options Options, r
 			report.ResultCode, report.ExitCode = "assessment_incomplete", 3
 			return report
 		}
+		report.Collection = append(report.Collection, collect.RelatedSteps(related)...)
 		policy := operations.DefaultAssessmentPolicy(time.Now().UTC())
 		assessment, err := operations.AssessRestart(*report.Plan, cluster, related, policy)
 		if err != nil {
@@ -107,10 +124,11 @@ func waitRestart(ctx context.Context, client *collect.Client, options Options, r
 			return report
 		}
 		if assessment.State == operations.AssessmentBlocked {
+			report.restrictions(cluster)
 			report.ResultCode, report.ExitCode = "observation_blocked", 3
 			return report
 		}
-		if !options.Wait {
+		if !options.Wait || stopObservation(report.Collection) {
 			report.ResultCode, report.ExitCode = "observation_incomplete", 3
 			return report
 		}

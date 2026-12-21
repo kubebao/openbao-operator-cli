@@ -85,10 +85,10 @@ krews:
       owner: kubebao
       name: krew-index
     homepage: https://github.com/kubebao/openbao-operator-cli
-    short_description: Diagnose and control OpenBao Operator clusters
+    short_description: Inspect OpenBao clusters and configuration
     description: |
-      Report cluster status, diagnose captured observations, collect support
-      bundles, and submit guarded cluster controls through Kubernetes.
+      Check OpenBao clusters, policies, and connections through Kubernetes.
+      Diagnose problems, save support bundles, and submit guarded cluster controls.
       Offline bundle diagnosis requires no Kubernetes connection.
     url_template: 'https://github.com/kubebao/openbao-operator-cli/releases/download/v{{ .Version }}/{{ .ArtifactName }}'
     caveats: |

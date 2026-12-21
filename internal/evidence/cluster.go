@@ -35,6 +35,7 @@ type Target struct {
 }
 
 type Selection struct {
+	Plugin          bool
 	KubeconfigFiles []string
 	Context         string
 }

@@ -32,6 +32,9 @@ func completeClusterNames(options *collect.Options) cobra.CompletionFunc {
 			ctx = context.Background()
 		}
 		report := makeListReport(client.List(ctx, false))
+		if report.ExitCode != 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
 		completions := []cobra.Completion{}
 		for _, c := range report.Clusters {
 			if !strings.HasPrefix(c.Name, toComplete) {
@@ -80,4 +83,64 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// Complete the kind locally. A name prefix requests only that kind's bounded
+// LIST in the selected namespace. Named commands never depend on completion.
+func completeConfigName(options *collect.Options, policyOnly bool) cobra.CompletionFunc {
+	return func(command *cobra.Command, args []string, prefix string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if len(args) != 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		kinds := []string{"policy/"}
+		if !policyOnly {
+			kinds = append(kinds, "connection/")
+		}
+		var matches []cobra.Completion
+		for _, kind := range kinds {
+			if rest, ok := strings.CutPrefix(prefix, kind); ok {
+				resource := collect.Policy
+				if kind == "connection/" {
+					resource = collect.Connection
+				}
+				return configNames(command, *options, resource, kind, rest), cobra.ShellCompDirectiveNoFileComp
+			}
+			if strings.HasPrefix(kind, prefix) {
+				matches = append(matches, kind)
+			}
+		}
+		return matches, cobra.ShellCompDirectiveNoSpace | cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+func completeConnection(options *collect.Options) cobra.CompletionFunc {
+	return func(command *cobra.Command, _ []string, prefix string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		return configNames(command, *options, collect.Connection, "", prefix), cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+func configNames(command *cobra.Command, access collect.Options, kind collect.ConfigKind, prefix, fragment string) []cobra.Completion {
+	access.Name = ""
+	access.RequestTimeout = min(access.RequestTimeout, completionTimeout)
+	ctx := command.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s, err := collect.ConfigList(ctx, access, kind, false)
+	if err != nil || s.ResultCode != "completed" {
+		return nil
+	}
+	var names []cobra.Completion
+	add := func(name string) {
+		if strings.HasPrefix(name, fragment) {
+			names = append(names, prefix+name)
+		}
+	}
+	for _, policy := range s.Policies.Observations {
+		add(policy.Reference.Identity.Name)
+	}
+	for _, connection := range s.Connections.Observations {
+		add(connection.Reference.Identity.Name)
+	}
+	return names
 }

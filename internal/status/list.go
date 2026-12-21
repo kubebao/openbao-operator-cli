@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/kubebao/openbao-operator-cli/internal/evidence"
 	"github.com/kubebao/openbao-operator-cli/internal/render"
@@ -11,6 +12,7 @@ import (
 
 // ListRow is one listed cluster. Rejected marks normalized evidence that failed validation.
 type ListRow struct {
+	UID         string
 	Namespace   string
 	Name        string
 	Observation *evidence.Observation
@@ -19,6 +21,8 @@ type ListRow struct {
 
 // ListView is the input of the cluster list text view.
 type ListView struct {
+	CompletedAt   time.Time
+	Verbose       bool
 	Target        evidence.Target
 	AllNamespaces bool
 	ResultCode    string
@@ -38,6 +42,9 @@ func WriteList(writer io.Writer, view ListView) error {
 	if view.Target.Context != "" {
 		context = append(context, "context "+view.Target.Context)
 	}
+	if view.Target.APIGroup != "" {
+		context = append(context, view.Target.APIGroup)
+	}
 	b.WriteString(render.Bold("OpenBaoClusters") + "  " + render.Faint(strings.Join(context, " · ")) + "\n")
 	switch view.ResultCode {
 	case "completed", "incomplete":
@@ -52,8 +59,12 @@ func WriteList(writer io.Writer, view ListView) error {
 		b.WriteString("\n" + render.Status(render.Bad, "Clusters could not be listed") + "\n")
 		b.WriteString("  The list " + render.Humanize(view.ResultCode) + ".\n")
 	}
-	if table := render.CollectionTable(view.Collection, false, "  "); table != "" {
-		b.WriteString("\n" + render.Heading("Collection problems") + "\n" + table)
+	if table := render.CollectionTable(view.Collection, view.Verbose, "  "); table != "" {
+		title := "Collection problems"
+		if view.Verbose {
+			title = "Collection"
+		}
+		b.WriteString("\n" + render.Heading(title) + "\n" + table)
 	}
 	if view.ResultCode == "incomplete" {
 		b.WriteString(render.Status(render.Unknown, "The list is incomplete; clusters that could not be read are not shown.") + "\n")
@@ -66,28 +77,76 @@ func WriteList(writer io.Writer, view ListView) error {
 
 func writeRows(b *strings.Builder, view ListView) {
 	if len(view.Rows) == 0 {
+		if view.ResultCode != "completed" {
+			return
+		}
 		b.WriteString("\n  No OpenBaoClusters found.\n")
 		if !view.AllNamespaces {
-			b.WriteString(render.NextCommand("Search every namespace:", "kubebao list -A", "  "))
+			target := view.Target
+			target.Namespace = ""
+			b.WriteString(render.NextCommand("Search every namespace:", render.ClusterCommand(target, "list", "-A"), "  "))
 		}
 		return
 	}
-	headers := []string{"NAME", "VERSION", "VOTERS", "AVAILABLE", "RECONCILIATION", "MAINTENANCE", "ATTENTION"}
+	headers := []string{"NAME", "VERSION", "VOTERS", "AVAILABLE", "RECONCILIATION", "MAINTENANCE", "ATTENTION", "LAST BACKUP"}
+	compact := view.Width > 0 && view.Width < 96
+	if compact {
+		headers = []string{"NAME", "VERSION", "VOTERS", "AVAILABLE", "CONTROLS", "ATTENTION", "LAST BACKUP"}
+	}
+	if view.Verbose {
+		headers = append(headers, "UID")
+	}
 	if view.AllNamespaces {
 		headers = append([]string{"NAMESPACE"}, headers...)
 	}
 	rows := make([][]string, 0, len(view.Rows))
 	for _, r := range view.Rows {
 		row := listRow(r)
+		if compact {
+			row = append(row[:4], controlsSummary(r.Observation), row[6])
+		}
+		age := ""
+		if r.Observation != nil && r.Observation.Backup != nil {
+			age = render.Since(r.Observation.Backup.LastBackupTime, view.CompletedAt)
+		}
+		if age == "" {
+			age = "unknown"
+		}
+		row = append(row, age)
+		if view.Verbose {
+			row = append(row, r.UID)
+		}
 		if view.AllNamespaces {
 			row = append([]string{r.Namespace}, row...)
 		}
 		rows = append(rows, row)
 	}
-	b.WriteString("\n" + render.Table(headers, rows, "  "))
+	b.WriteString("\n" + render.Inventory(headers, rows, "  ", view.Width))
 	first := view.Rows[0]
-	example := followUp("kubebao status", evidence.Target{Name: first.Name, Namespace: first.Namespace, Context: view.Target.Context})
+	target := view.Target
+	target.Namespace = first.Namespace
+	example := render.ClusterCommand(target, "status", first.Name)
 	b.WriteString("\n" + render.NextCommand("Show one cluster in detail:", example, "  "))
+}
+
+func controlsSummary(o *evidence.Observation) string {
+	if o == nil {
+		return "unknown"
+	}
+	var active []string
+	if o.Paused != nil && *o.Paused {
+		active = append(active, "paused")
+	}
+	if o.MaintenanceEnabled != nil && *o.MaintenanceEnabled {
+		active = append(active, "maintenance")
+	}
+	if o.Paused == nil || o.MaintenanceEnabled == nil {
+		active = append(active, "?")
+	}
+	if len(active) == 0 {
+		return "none"
+	}
+	return strings.Join(active, ", ")
 }
 
 func listRow(r ListRow) []string {

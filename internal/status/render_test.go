@@ -15,8 +15,15 @@ func ptr[T any](value T) *T { return &value }
 func snapshot() evidence.Snapshot {
 	at := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	return evidence.Snapshot{
-		ResultCode: "completed", CompletedAt: at,
-		Target: evidence.Target{Context: "prod-eu", Namespace: "security", Name: "vault", APIVersion: "openbao.org/v1alpha1"},
+		ResultCode:  "completed",
+		CompletedAt: at,
+		Target: evidence.Target{
+			Selection:  &evidence.Selection{Context: "prod-eu", KubeconfigFiles: []string{"/config"}},
+			Context:    "prod-eu",
+			Namespace:  "security",
+			Name:       "vault",
+			APIVersion: "openbao.org/v1alpha1",
+		},
 		Observation: &evidence.Observation{
 			CollectedAt: at, Qualification: "unqualified", Generation: ptr(int64(4)), ObservedGeneration: ptr(int64(4)),
 			GenerationCurrent: ptr(true), DesiredVersion: "2.6.4", ObservedVersion: "2.6.4",
@@ -82,7 +89,7 @@ func TestAttentionAndRestrictionsAreProminent(t *testing.T) {
 		"! Needs attention",
 		"! Reconciliation is paused.",
 		"? Sealed state: not enough evidence to evaluate KBAO-CLUSTER-002",
-		"kubebao doctor vault -n security --context prod-eu",
+		"kubebao cluster doctor vault -n security --context prod-eu",
 		"2.6.3 running · 2.6.4 desired",
 		"2 of 3 ready",
 		"Reconciliation paused",

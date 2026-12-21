@@ -73,7 +73,7 @@ func TestRestoreTestDiagnosisLiveAndOffline(t *testing.T) {
 			server := restoreTestDiagnosisServer(t, evidence)
 			var stdout, stderr bytes.Buffer
 			code := Execute(context.Background(), []string{
-				"doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org", "-o", "json",
+				"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org", "-o", "json",
 			}, &stdout, &stderr)
 			var live diagnosticReport
 			if err := json.Unmarshal(stdout.Bytes(), &live); err != nil || code != scenario.code {
@@ -138,7 +138,7 @@ func assertRestoreTestReplay(t *testing.T, server *httptest.Server, live diagnos
 	}
 	server.Close()
 	var stdout, stderr bytes.Buffer
-	got := Execute(context.Background(), []string{"doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr)
+	got := Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr)
 	var replay diagnosticReport
 	if err := json.Unmarshal(stdout.Bytes(), &replay); err != nil || got != code || replay.Source != "bundle" {
 		t.Fatalf("offline result: code=%d stdout=%s stderr=%s error=%v", got, &stdout, &stderr, err)
@@ -152,7 +152,7 @@ func assertRestoreTestReplay(t *testing.T, server *httptest.Server, live diagnos
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if got := Execute(context.Background(), []string{"doctor", "--bundle", path, "--verbose"}, &stdout, &stderr); got != code ||
+	if got := Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path, "--verbose"}, &stdout, &stderr); got != code ||
 		!strings.Contains(stdout.String(), "Restore testing") {
 		t.Fatalf("restore-test text report: code=%d stdout=%s stderr=%s", got, &stdout, &stderr)
 	}

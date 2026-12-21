@@ -16,18 +16,25 @@ import (
 )
 
 // Process results belong to command envelopes, not normalized evidence or pure analysis.
-type statusReport struct {
+type snapshotReport struct {
 	evidence.Snapshot
 	ExitCode       int    `json:"exitCode"`
 	ValidationPath string `json:"validationPath,omitempty"`
 }
+type statusReport struct {
+	snapshotReport
+	reportSummary
+}
+
 type diagnosticReport struct {
 	doctor.Report
-	Source           string       `json:"source"`
-	FailureThreshold string       `json:"failureThreshold"`
-	ResultCode       string       `json:"resultCode"`
-	ExitCode         int          `json:"exitCode"`
-	Evidence         statusReport `json:"evidence"`
+	resultInfo
+	reportScope
+	Source           string         `json:"source"`
+	FailureThreshold string         `json:"failureThreshold"`
+	ResultCode       string         `json:"resultCode"`
+	ExitCode         int            `json:"exitCode"`
+	Evidence         snapshotReport `json:"evidence"`
 }
 
 func collectionExitCode(code string) int {
@@ -57,30 +64,18 @@ func findingFails(severity doctor.Severity, threshold string) bool {
 
 func diagnosticResultWithPolicy(snapshot evidence.Snapshot, threshold string, policy diagnose.Policy) diagnosticReport {
 	analyzed, err := doctor.Analyze(snapshot, policy)
-	report := diagnosticReport{
-		Report:           analyzed,
-		Source:           "live",
-		FailureThreshold: threshold,
-		ResultCode:       snapshot.ResultCode,
-		ExitCode: collectionExitCode(
-			snapshot.ResultCode,
-		),
-		Evidence: statusReport{Snapshot: analyzed.Evidence, ExitCode: collectionExitCode(snapshot.ResultCode)},
+	result := newEnvelope("cluster doctor", scopeFrom(snapshot), snapshot.ResultCode)
+	result.Findings = analyzed.Findings
+	result.addCoverage(analyzed.Coverage)
+	if result.ExitCode == 0 && (err != nil || !analyzed.Complete) {
+		result.incomplete("diagnosis_incomplete")
 	}
-	if report.ExitCode != 0 {
-		return report
+	result.applyThreshold(threshold)
+	return diagnosticReport{
+		Report: analyzed, resultInfo: result.resultInfo, reportScope: result.reportScope,
+		Source: "live", FailureThreshold: threshold, ResultCode: result.ResultCode, ExitCode: result.ExitCode,
+		Evidence: snapshotReport{Snapshot: analyzed.Evidence, ExitCode: collectionExitCode(snapshot.ResultCode)},
 	}
-	if err != nil || !analyzed.Complete {
-		report.ResultCode, report.ExitCode = "incomplete", 3
-		return report
-	}
-	for _, finding := range report.Findings {
-		if findingFails(finding.Severity, threshold) {
-			report.ResultCode, report.ExitCode = "findings", 2
-			break
-		}
-	}
-	return report
 }
 
 func diagnosticPolicy(snapshot evidence.Snapshot, maxBackupAge time.Duration) diagnose.Policy {
@@ -122,9 +117,11 @@ func writeDiagnostic(output *render.Output, report diagnosticReport, format stri
 }
 
 func makeStatusReport(snapshot evidence.Snapshot) statusReport {
-	path := ""
+	var path string
+	var analysis doctor.Report
 	if snapshot.Observation != nil {
-		attention, err := doctor.StatusAttention(snapshot)
+		var err error
+		analysis, err = doctor.Analyze(snapshot, doctor.StatusPolicy(snapshot.CompletedAt))
 		if err != nil {
 			snapshot.ResultCode = "invalid_resource"
 			snapshot.NormalizedEvidence = nil
@@ -133,8 +130,14 @@ func makeStatusReport(snapshot evidence.Snapshot) statusReport {
 				path = invalid.Path
 			}
 		} else {
-			snapshot.Observation.Attention = attention
+			snapshot.Observation.Attention = doctor.StatusAttention(analysis)
 		}
 	}
-	return statusReport{Snapshot: snapshot, ExitCode: collectionExitCode(snapshot.ResultCode), ValidationPath: path}
+	outcome := summary("cluster status", snapshot.ResultCode, snapshot.Collection)
+	outcome.Findings = append(outcome.Findings, analysis.Findings...)
+	outcome.addCoverage(analysis.Coverage)
+	return statusReport{
+		snapshotReport: snapshotReport{Snapshot: snapshot, ExitCode: collectionExitCode(snapshot.ResultCode), ValidationPath: path},
+		reportSummary:  outcome,
+	}
 }
