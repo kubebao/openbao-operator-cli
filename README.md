@@ -7,141 +7,103 @@
 
 # OpenBao Operator CLI
 
-**A command-line tool to inspect, diagnose, and control clusters managed by the
-[OpenBao Operator](https://github.com/kubebao/openbao-operator).**
+**Inspect OpenBao clusters, connections, and policies through Kubernetes.**
 
 [Quick start](#quick-start) • [Install](docs/installation.md) • [Documentation](#documentation) • [Contributing](CONTRIBUTING.md)
 
 </div>
 
 > [!NOTE]
-> **Not released yet.** Build `kubebao` from source. Release archives, Homebrew, and Krew are prepared but not
-> published. See [installation](docs/installation.md).
+> Build the CLI [from source](docs/installation.md#build-from-source) or [with Nix](docs/nix.md).
+> Release archives, Homebrew, and Krew are not available yet.
 
-```text
-$ kubebao doctor prod -n security
-Diagnosis of prod  namespace security · context production
+`kubebao cluster` works with the [OpenBao Operator](https://github.com/kubebao/openbao-operator).
+`kubebao config` works with the OpenBao Config Operator. Each group works independently. Use either
+`kubebao` or `kubectl kubebao` with the same arguments.
 
-! 1 warning, 1 note
-Rules: 12 evaluated · 3 not selected
+The CLI uses your kubeconfig. It does not read Kubernetes Secrets or connect to OpenBao. Only the
+[cluster controls](docs/controls.md) can submit changes. Manage policies and connections through Git.
+See the [safety model](docs/architecture.md#safety-model).
 
-! WARNING  Pod readiness: Pod prod-1  KBAO-POD-001
-  The UID-associated Pod reports Ready=False for its current generation.
-  Inspect the UID-confirmed workload and its reported readiness.
-  → Inspect it:
-      kubectl --context production -n security describe pod prod-1
-
-• INFO  Operator conditions: EtcdEncryptionWarning  KBAO-CONDITION-001
-  The operator cannot verify that the Kubernetes API server encrypts Secrets at rest in etcd.
-  …
-
-Resources
-  OpenBaoCluster prod
-  ╰── StatefulSet prod  2/3 ready
-      ├── Pod prod-0  Running · ready
-      ├── Pod prod-1  Running · not ready (ContainersNotReady)
-      ╰── Pod prod-2  Running · ready
-```
-
-The OpenBao Operator CLI, `kubebao`, shows what the OpenBao Operator reports about your OpenBao clusters, diagnoses common problems, packages
-evidence for support, and submits guarded pause, maintenance, and restart requests.
-
-It works through your kubeconfig and the Kubernetes API. It never reads Secrets, never contacts OpenBao directly, and
-changes a cluster only when you run a control command. The operator owns reconciliation and lifecycle safety. See the
-[safety model](docs/architecture.md#safety-model).
-
-OpenBao Operator CLI is maintained by [KubeBao](https://kubebao.org), an independent open-source project. It is not an official
-OpenBao project.
-
-## Features
-
-- **Status at a glance.** `list` shows every `OpenBaoCluster` in a namespace or across all namespaces, with what needs
-  attention. `status` shows what the operator reports for one cluster and can refresh with `--watch`.
-- **Diagnosis, live or offline.** `doctor` checks a cluster and the StatefulSets, Pods, and restores it owns. Each
-  finding has a rule ID and a next step. The same rules run on a support bundle without cluster access.
-- **Support bundles.** `support-bundle` saves the diagnostic evidence and findings to a local archive that you can
-  review before you share it.
-- **Guarded controls.** `pause`, `resume`, `maintenance`, and `restart` each change one field, fail if the cluster
-  changed since it was read, and can wait until the operator acts.
-- **Built for scripts.** Every reporting command has versioned JSON output and
-  [documented exit codes](docs/output.md).
-
-`kubebao` does not run backups, upgrades, restores, scaling, or installation, and it does not repair clusters
-automatically. Use `bao` for OpenBao administration. Validated operator versions and their limits are in
-[compatibility](docs/compatibility.md).
+[KubeBao](https://kubebao.org) maintains this independent open-source project. It is not an official OpenBao project.
 
 ## Quick start
 
-Build from source with Go 1.27.5 or later. With `GOTOOLCHAIN=auto`, Go downloads the required toolchain.
+Run `kubebao --help` without credentials to explore both groups. For live commands, select the Kubernetes
+context with `--context` and the kubeconfig file with `--kubeconfig`. Check the context and namespace at the
+top of each report. Replace the example names with your own.
+
+### Inspect a cluster
 
 ```sh
-git clone https://github.com/kubebao/openbao-operator-cli.git
-cd openbao-operator-cli
-make build
-./bin/kubebao version
+kubebao cluster list -n security
+kubebao cluster status prod -n security
+kubebao cluster doctor prod -n security
+kubebao cluster check prod -n security --require available
+kubebao cluster check prod -n security --require latest-backup-tested
 ```
 
-With Nix and flakes enabled, build from the same checkout with `nix build .#kubebao`, or run
-`nix run .#kubebao -- version`. See [Nix installation](docs/nix.md) for pinned inputs and package checks.
+Status reads the cluster. Doctor adds related workloads and restore requests. The availability check
+requires a current `Available=True` condition. The backup check requires a passing completed restore test
+for the latest reported snapshot. [Read what each check establishes](docs/status.md#check-a-requirement).
 
-`kubebao` uses standard kubeconfig loading. Select a file with `--kubeconfig`, a context with `--context`, and a
-namespace with `-n`. Replace `prod` and `security` with your cluster name and namespace.
+### Inspect an applied policy
 
 ```sh
-kubebao list -A                          # every OpenBaoCluster and what needs attention
-kubebao status prod -n security          # what the operator reports for one cluster
-kubebao doctor prod -n security          # check the cluster, its StatefulSets, Pods, and restores
-kubebao support-bundle prod -n security --output-file prod-support.tar.gz
-kubebao doctor --bundle prod-support.tar.gz   # diagnose the bundle offline
+kubebao config list connections -n payments
+kubebao config list policies -n payments
+kubebao config status policy/payments-read -n payments --connection default
+kubebao config doctor connection/default -n payments
+kubebao config check policy/payments-read -n payments --connection default --require match
 ```
 
-To change a cluster, submit a control and wait for the operator to act on it:
+These commands need no export or lifecycle operator. A match verifies the operator's comparison for
+the applied generation. Confirm Git delivery and application access separately. If you have only policy
+read access, omit `--connection` from status. [Inspect or adopt a policy](docs/config.md).
 
-```sh
-kubebao maintenance enable prod -n security --wait
-kubebao restart prod -n security --dry-run
-kubebao restart prod -n security --wait --wait-timeout 10m --request-file prod-restart.json
-kubebao observe --request-file prod-restart.json --wait
-```
+### Automate a check
 
-To use `kubebao` as a kubectl plugin, put the binary on your `PATH` as `kubectl-kubebao`, then run `kubectl kubebao`.
-The [installation guide](docs/installation.md) covers every channel, checksum verification, and shell completion.
+Add `-o json` for a versioned report. Use `--wait --wait-timeout 2m` to wait for the same revision.
+A check exits 0 when satisfied, 2 when unmet, or 3 when evidence is incomplete. Invalid requests and
+target selection errors exit 1. A successful status read can still show a fault. See
+[output and exit codes](docs/output.md).
 
 ## Requirements
 
 | Component | Requirement |
 | --- | --- |
-| OpenBao Operator | Clusters managed by the [OpenBao Operator](https://github.com/kubebao/openbao-operator) |
-| Kubernetes | 1.34 or later |
-| Access | A kubeconfig with the [permissions](docs/installation.md#permissions) for the commands you run |
-| Build | Go 1.27.5 or later, Make, and Bash |
+| Lifecycle | An `OpenBaoCluster` served by `kubebao.org/v1alpha1` or `openbao.org/v1alpha1` |
+| Configuration | Namespaced `OpenBaoPolicy` or `OpenBaoConnection` resources in `config.kubebao.org/v1alpha1` |
+| Kubernetes | 1.34 or later, subject to the [tested combinations and limits](docs/compatibility.md) |
+| Access | A kubeconfig with [permissions for the selected commands](docs/installation.md#permissions) |
 
 ## Commands
 
-| Command | What it does | Changes the cluster |
+| Command | Purpose | Changes Kubernetes |
 | --- | --- | --- |
-| [`list`](docs/status.md#list-clusters) | Lists clusters in a namespace, or all with `-A`, with version, readiness, controls, and attention | No |
-| [`status`](docs/status.md) | Shows what the operator reports for one cluster; `--watch` refreshes it | No |
-| [`doctor`](docs/doctor.md) | Diagnoses a cluster and the resources it owns, live or from a bundle | No |
-| [`support-bundle`](docs/support-bundles.md) | Saves the doctor evidence and findings to a local archive | No |
-| [`pause`, `resume`](docs/controls.md) | Pauses or resumes operator reconciliation | Yes |
-| [`maintenance enable`, `disable`](docs/controls.md) | Sets maintenance mode | Yes |
-| [`observe`](docs/controls.md#continue-observation) | Verifies a saved request without submitting another change | No |
-| [`restart`](docs/controls.md#rolling-restart) | Requests an operator-managed rolling restart | Yes |
-| [`completion`](docs/installation.md#shell-completion) | Prints a bash, zsh, fish, or PowerShell completion script | No |
-| `version` | Prints build information without cluster access | No |
+| [`cluster list`, `cluster status`](docs/status.md) | Find a cluster or watch its reported state | No |
+| [`cluster check`](docs/status.md#check-a-requirement) | Check availability or the latest backup test | No |
+| [`cluster doctor`](docs/doctor.md) | Diagnose a live cluster or replay a bundle offline | No |
+| [`cluster support-bundle`](docs/support-bundles.md) | Save projected evidence and findings to a local archive | No |
+| [`cluster pause`, `cluster resume`](docs/controls.md) | Change lifecycle reconciliation | Yes |
+| [`cluster maintenance enable`, `cluster maintenance disable`](docs/controls.md) | Set maintenance mode | Yes |
+| [`cluster restart`](docs/controls.md#rolling-restart) | Request an operator-managed rolling restart | Yes |
+| [`cluster observe`](docs/controls.md#continue-observation) | Verify a saved request without resubmitting it | No |
+| [`config list`, `config status`](docs/config.md) | Find policies or connections and watch a named resource | No |
+| [`config doctor`](docs/config.md#diagnose-a-connection) | Diagnose a policy or connection and optional dependents | No |
+| [`config check`](docs/config.md#check-the-applied-policy) | Check one policy against a selected connection | No |
+| [`config adoption compare`, `config adoption verify`](docs/config.md#verify-the-handoff) | Assess a selected export or verify a handoff | No |
+| [`completion`](docs/installation.md#shell-completion), `version` | Generate a shell script or print build information | No |
 
-Run `kubebao COMMAND --help` for flags and examples.
+Use `--help` after a command for flags and examples. The CLI does not start backups, upgrades, restores,
+installation, scaling, or automatic repairs. Use `bao` for OpenBao administration.
 
 ## Documentation
 
-**Get started:** [install](docs/installation.md) · [observe a cluster](docs/status.md) ·
-[diagnose a cluster](docs/doctor.md)
-
-**Operate:** [collect a support bundle](docs/support-bundles.md) · [pause, maintenance, and restart](docs/controls.md)
-
-**Reference:** [output and exit codes](docs/output.md) · [architecture and safety model](docs/architecture.md) ·
-[compatibility](docs/compatibility.md) · [development](docs/development.md) · [releases](docs/releases.md)
+- [Installation](docs/installation.md) · [Cluster status and checks](docs/status.md) · [Configuration](docs/config.md)
+- [Cluster diagnosis](docs/doctor.md) · [Support bundles](docs/support-bundles.md) · [Controls](docs/controls.md)
+- [Output and exit codes](docs/output.md) · [Architecture](docs/architecture.md) · [Compatibility](docs/compatibility.md)
+- [Development](docs/development.md) · [Releases](docs/releases.md)
 
 ## Contributing
 

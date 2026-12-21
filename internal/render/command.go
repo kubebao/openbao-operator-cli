@@ -16,13 +16,33 @@ func LocalCommand(target evidence.Target, executable string, args ...string) str
 	if s == nil || s.Context == "" || len(s.KubeconfigFiles) == 0 {
 		return ""
 	}
-	parts := append([]string{executable}, args...)
+	parts := []string{executable}
+	if executable == "kubebao" {
+		parts = invocation(s.Plugin)
+	}
+	parts = append(parts, args...)
 	parts = append(parts, "--context", s.Context)
 	if len(s.KubeconfigFiles) == 1 {
 		parts = append(parts, "--kubeconfig", s.KubeconfigFiles[0])
 	} else {
 		parts = append([]string{"env", "KUBECONFIG=" + strings.Join(s.KubeconfigFiles, string(os.PathListSeparator))}, parts...)
 	}
+	return commandLine(parts)
+}
+
+func invocation(plugin bool) []string {
+	if plugin {
+		return []string{"kubectl", "kubebao"}
+	}
+	return []string{"kubebao"}
+}
+
+// FileCommand quotes a local command that needs no Kubernetes connection.
+func FileCommand(plugin bool, args ...string) string {
+	return commandLine(append(invocation(plugin), args...))
+}
+
+func commandLine(parts []string) string {
 	for i, value := range parts {
 		if !commandValue(value) {
 			return ""
@@ -34,12 +54,23 @@ func LocalCommand(target evidence.Target, executable string, args ...string) str
 
 // ClusterCommand retains the selected namespace and API group, including for list.
 func ClusterCommand(target evidence.Target, verb string, args ...string) string {
-	parts := append([]string{verb}, args...)
-	parts = append(parts, "-n", target.Namespace)
+	parts := append([]string{"cluster", verb}, args...)
+	if target.Namespace != "" {
+		parts = append(parts, "-n", target.Namespace)
+	}
 	if target.APIGroup != "" {
 		parts = append(parts, "--api-group", target.APIGroup)
 	}
 	return LocalCommand(target, "kubebao", parts...)
+}
+
+// ConfigCommand preserves the caller-selected policy binding, if any.
+func ConfigCommand(target evidence.Target, verb, resource, connection string, args ...string) string {
+	parts := []string{"config", verb, resource, "-n", target.Namespace}
+	if connection != "" {
+		parts = append(parts, "--connection", connection)
+	}
+	return LocalCommand(target, "kubebao", append(parts, args...)...)
 }
 
 func commandValue(value string) bool {

@@ -5,9 +5,9 @@ read-only collector and permissions as [doctor](doctor.md). It does not pause th
 data, read Secrets, or contact OpenBao or cloud APIs.
 
 ```sh
-kubebao support-bundle prod -n security --output-file prod-support.tar.gz
-kubebao support-bundle prod -n security --max-backup-age 48h --output-file prod-support.tar.gz --overwrite
-kubebao support-bundle prod -n security --output-file prod-support.tar.gz --output json
+kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz
+kubebao cluster support-bundle prod -n security --max-backup-age 48h --output-file prod-support.tar.gz --overwrite
+kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz --output json
 ```
 
 The output directory must exist. The command refuses to replace an existing output file unless `--overwrite` is set.
@@ -64,11 +64,12 @@ Collection completeness and diagnostic completeness are separate:
 
 - `0`: collection completes and the archive is published. Findings or incomplete rule coverage do not change this code.
 - `1`: invalid input, configuration failure, invalid normalized evidence, archive failure, or output failure.
-- `3`: collection is partial and a usable archive is published. The command prints its path.
+- `3`: collection is partial and a usable archive is published. Text output includes its path.
 
-JSON uses command schema `v1` with `formatVersion`, `outputFile`, `resultCode`, `collectionResult`,
-`diagnosticComplete`, and `exitCode`. `resultCode` is `completed` or `partial`. A report-output failure can return `1`
-after the archive is published; it does not remove that archive.
+The [JSON report](output.md) includes `formatVersion`, `collectionResult`, and `diagnosticComplete`.
+Its `resultCode` is `completed` or `partial`. JSON omits the local archive path. Keep the value of
+`--output-file` if a script needs the path later. A report failure can return `1` after the archive
+is written. The archive remains available.
 
 The bundle captures observations over an interval. It is not an atomic Kubernetes snapshot. Collection time, producer
 observation time, and condition transition time retain their separate meanings. Failed or skipped reads do not prove
@@ -77,9 +78,9 @@ health. Skipped reads retain an unknown collection time.
 ## Offline diagnosis
 
 ```sh
-kubebao doctor --bundle prod-support.tar.gz
-kubebao doctor --bundle prod-support.tar.gz --verbose
-kubebao doctor --bundle prod-support.tar.gz --output json --fail-on error
+kubebao cluster doctor --bundle prod-support.tar.gz
+kubebao cluster doctor --bundle prod-support.tar.gz --verbose
+kubebao cluster doctor --bundle prod-support.tar.gz --output json --fail-on error
 ```
 
 Offline diagnosis loads no kubeconfig and makes no network requests. It uses the captured evidence, policy, and analysis

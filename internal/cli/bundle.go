@@ -19,17 +19,15 @@ import (
 )
 
 type bundleResult struct {
-	SchemaVersion      string `json:"schemaVersion"`
+	envelope
 	FormatVersion      string `json:"formatVersion"`
-	OutputFile         string `json:"outputFile"`
-	ResultCode         string `json:"resultCode"`
+	OutputFile         string `json:"-"`
 	CollectionResult   string `json:"collectionResult"`
 	DiagnosticComplete bool   `json:"diagnosticComplete"`
-	ExitCode           int    `json:"exitCode"`
 }
 
 func newBundleCommand(info buildinfo.Info, term *terminal) *cobra.Command {
-	options := collect.Options{RequestTimeout: 30 * time.Second, UserAgent: "kubebao/" + info.Version}
+	options := term.access(info)
 	output, outputFile := "text", ""
 	overwrite := false
 	var maxBackupAge time.Duration
@@ -40,8 +38,8 @@ func newBundleCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 			"together with the findings and a readable summary.\n\n" +
 			"Logs and Secrets are not collected. Review resource names and metadata before sharing\n" +
 			"the archive. Diagnose it offline with doctor --bundle.",
-		Example: "  kubebao support-bundle prod -n security --output-file prod-support.tar.gz\n" +
-			"  kubebao doctor --bundle prod-support.tar.gz",
+		Example: "  kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz\n" +
+			"  kubebao cluster doctor --bundle prod-support.tar.gz",
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			if output != "text" && output != "json" {
@@ -77,9 +75,14 @@ func newBundleCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 				return err
 			}
 			result := bundleResult{
-				SchemaVersion: "v1", FormatVersion: bundle.FormatVersion, OutputFile: evidence.Clean(path),
-				ResultCode: "completed", CollectionResult: snapshot.ResultCode, DiagnosticComplete: analysis.Complete,
+				envelope:           newEnvelope("cluster support-bundle", scopeFrom(snapshot), snapshot.ResultCode),
+				FormatVersion:      bundle.FormatVersion,
+				OutputFile:         path,
+				CollectionResult:   snapshot.ResultCode,
+				DiagnosticComplete: analysis.Complete,
 			}
+			result.Findings = analysis.Findings
+			result.addCoverage(analysis.Coverage)
 			if snapshot.ResultCode != "completed" {
 				result.ResultCode, result.ExitCode = "partial", 3
 			}
@@ -87,7 +90,7 @@ func newBundleCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 				if err := writeJSON(command.OutOrStdout(), result); err != nil {
 					return err
 				}
-			} else if err := writeBundleText(term.stdout(command), result); err != nil {
+			} else if err := writeBundleText(term.stdout(command), result, term.plugin); err != nil {
 				return err
 			}
 			if result.ExitCode != 0 {
@@ -106,7 +109,7 @@ func newBundleCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 	return command
 }
 
-func writeBundleText(output *render.Output, result bundleResult) error {
+func writeBundleText(output *render.Output, result bundleResult, plugin bool) error {
 	var b strings.Builder
 	if result.ExitCode == 0 {
 		b.WriteString(render.Status(render.Good, "Support bundle written") + "\n")
@@ -119,13 +122,15 @@ func writeBundleText(output *render.Output, result bundleResult) error {
 		diagnosis = "incomplete"
 	}
 	b.WriteString("\n" + render.Fields([]render.Field{
-		{Label: "File", Value: result.OutputFile},
+		{Label: "File", Value: evidence.Clean(result.OutputFile)},
 		{Label: "Collection", Value: render.Humanize(result.CollectionResult)},
 		{Label: "Diagnosis", Value: diagnosis},
 	}, "  "))
 	b.WriteString("\n" + render.Wrap("Logs and Secrets are not included. Review resource names and metadata before sharing.",
 		output.Width(), "  ") + "\n")
-	b.WriteString("  " + render.Next("Diagnose offline: "+render.Command("kubebao doctor --bundle "+result.OutputFile)) + "\n")
+	b.WriteString(
+		render.NextCommand("Diagnose offline:", render.FileCommand(plugin, "cluster", "doctor", "--bundle", result.OutputFile), "  "),
+	)
 	if _, err := output.WriteString(b.String()); err != nil {
 		return fmt.Errorf("write support bundle result: %w", err)
 	}

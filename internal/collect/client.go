@@ -28,6 +28,7 @@ const (
 )
 
 type Options struct {
+	Plugin         bool
 	Kubeconfig     string
 	Context        string
 	Namespace      string
@@ -117,7 +118,7 @@ func newClient(options Options) (*Client, error) {
 	}
 	// The origin is stable for this kubeconfig cluster and endpoint, without serializing the endpoint or credentials.
 	sum := sha256.Sum256([]byte(selected.Cluster + "\x00" + config.Host))
-	selection := &evidence.Selection{Context: contextName}
+	selection := &evidence.Selection{Context: contextName, Plugin: options.Plugin}
 	for _, path := range rules.GetLoadingPrecedence() {
 		absolute, err := filepath.Abs(path)
 		if err != nil {

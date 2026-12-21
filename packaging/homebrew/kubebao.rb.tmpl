@@ -2,7 +2,7 @@
 require "json"
 
 class Kubebao < Formula
-  desc "Companion CLI for the OpenBao Operator"
+  desc "Inspect OpenBao clusters and configuration through Kubernetes"
   homepage "https://github.com/kubebao/openbao-operator-cli"
   url "https://github.com/kubebao/openbao-operator-cli/releases/download/v${version}/${source_archive}"
   version "${version}"
@@ -39,12 +39,14 @@ class Kubebao < Formula
     info = JSON.parse(shell_output("#{bin}/kubebao version --output json"))
     assert_equal "v#{version}", info.fetch("version")
     assert_equal "${commit}", info.fetch("commit")
-    assert_match "kubebao doctor", shell_output("#{bin}/kubebao doctor --help")
+    assert_match "kubebao cluster doctor", shell_output("#{bin}/kubebao cluster doctor --help")
     assert_match "__start_kubebao", (bash_completion/"kubebao").read
     assert_match "compdef _kubebao kubebao", (zsh_completion/"_kubebao").read
-    assert_match "kubectl kubebao doctor", shell_output("#{bin}/kubectl-kubebao doctor --help")
+    assert_match "kubectl kubebao cluster doctor", shell_output("#{bin}/kubectl-kubebao cluster doctor --help")
+    assert_match "kubectl kubebao config check", shell_output("#{bin}/kubectl-kubebao config check --help")
     ENV.prepend_path "PATH", bin
-    assert_match "enable\t", shell_output("#{bin}/kubectl_complete-kubebao maintenance ''")
+    assert_match "enable\t", shell_output("#{bin}/kubectl_complete-kubebao cluster maintenance ''")
+    assert_match "policies\t", shell_output("#{bin}/kubectl_complete-kubebao config list ''")
     assert_match "Error: unknown command", shell_output("#{bin}/kubebao unknown-command 2>&1", 1)
   end
 end

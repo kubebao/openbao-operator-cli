@@ -101,5 +101,8 @@ func Next(text string) string { return Paint(Info, "→") + " " + text }
 
 // NextCommand renders a suggested next step with its command on a separate line, so it can be copied whole.
 func NextCommand(text, command, indent string) string {
+	if command == "" {
+		return ""
+	}
 	return indent + Next(text) + "\n" + indent + "    " + Command(command) + "\n"
 }

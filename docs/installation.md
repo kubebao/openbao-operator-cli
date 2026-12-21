@@ -1,22 +1,27 @@
 # Installation
 
-For a Nix source build with pinned dependencies, see [Install with Nix](nix.md). The flake supports Linux on amd64 and
-arm64, and macOS on arm64. It includes the kubectl plugin and shell completion.
-
-The CLI is unreleased. GitHub downloads, the Homebrew tap, and the Krew index entry are not published yet. Build from
-source until a release is available. The package commands below describe installation after publication.
+Build the CLI from a checkout with Go, or [use Nix](nix.md). The CLI is unreleased. The download,
+Homebrew, and Krew instructions below apply after publication.
 
 ## Build from source
 
-Use the Go version required by `go.mod`:
+Run these commands from the repository root with Go 1.27.5 and Make. The build downloads the shared
+client pinned in `go.mod`. Setting `GOWORK=off` prevents a parent workspace from selecting a different client.
 
 ```sh
-make build
+GOWORK=off make build
+go version -m ./bin/kubebao
 ./bin/kubebao version --output json
+./bin/kubebao cluster --help
+./bin/kubebao config --help
 ```
 
-The standalone CLI does not require kubectl, the console, or a backend service. Kubernetes commands use the selected
-kubeconfig and its configured credential plugins. Help, version, and offline bundle diagnosis require no cluster.
+Check the entry for `github.com/kubebao/openbao-operator-client` in the build information. Its version
+must match `go.mod` and its checksum must match `go.sum`. Both help commands work without a cluster.
+
+The standalone CLI does not require kubectl, the console, or a backend service. To use the same binary as
+a kubectl plugin, install it on `PATH` as `kubectl-kubebao`. Run `kubectl kubebao cluster --help` or
+`kubectl kubebao config --help`. Pass connection flags after `kubectl kubebao`.
 
 ## Download a release
 
@@ -85,7 +90,7 @@ The formula installs `kubebao`, the kubectl plugin `kubectl-kubebao` (a symlink 
 
 ```sh
 kubectl kubebao version
-kubectl kubebao status prod -n security --context production
+kubectl kubebao cluster status prod -n security --context production
 ```
 
 Install the plugin through Homebrew or Krew, not both. kubectl uses the first `kubectl-kubebao` on `PATH`, and
@@ -103,7 +108,7 @@ After the plugin is accepted into the default Krew index:
 ```sh
 kubectl krew install kubebao
 kubectl kubebao version
-kubectl kubebao status prod -n security --context production
+kubectl kubebao cluster status prod -n security --context production
 ```
 
 Upgrade with `kubectl krew upgrade kubebao`. Krew uses the same executable as the standalone CLI and exposes it as
@@ -121,11 +126,11 @@ kubebao completion zsh > "${fpath[1]}/_kubebao"                     # once, then
 kubebao completion fish > ~/.config/fish/completions/kubebao.fish   # once
 ```
 
-Completion suggests commands, flags, fixed flag values, kubeconfig contexts, and the cluster `NAME` argument. Names come
-from a bounded list of OpenBaoClusters in the namespace that the typed `--kubeconfig`, `--context`, `--namespace`, and
-`--api-group` flags select. The read uses a five-second timeout and needs `list` permission on `openbaoclusters`. A failed
-read suggests nothing; it never prints errors into the shell. Zsh and fish also show each cluster's OpenBao version and
-whether it is paused or in maintenance.
+Completion suggests commands, flags, fixed values, and local kubeconfig contexts. Completing a cluster
+name requests a bounded LIST of `openbaoclusters`. Config completion suggests `policy/` and `connection/`
+locally, then lists the selected kind when you complete its name. Completing `--connection` lists only
+namespaced connections. The default completion timeout is five seconds. A failed LIST does not prevent
+you from typing a name or using a named GET.
 
 Homebrew installs bash, zsh, fish, and PowerShell completions for `kubebao` automatically. It also installs
 `kubectl_complete-kubebao`, so `kubectl kubebao` completes without further setup.
@@ -144,18 +149,31 @@ For the kubectl plugin, kubectl 1.26 and newer completes plugin arguments throug
 
 ## Permissions
 
-`kubebao` uses your own Kubernetes credentials. It needs only these permissions in the selected namespace, plus access
-to API discovery for `kubebao.org` or `openbao.org`:
+The CLI uses your Kubernetes credentials. Select the context and namespace before you run a command. Grant
+access to named resources where possible. A LIST needs permission across the requested namespace or, with
+`-A`, across all namespaces. A named command does not need completion or inventory access.
 
-| Command | Permissions |
+| Command | Kubernetes access |
 | --- | --- |
-| `status` | `get` on `openbaoclusters` |
-| `list` | `list` on `openbaoclusters`; cluster-wide with `-A` |
-| `doctor`, `support-bundle` | `get` on `openbaoclusters`; `list` on `statefulsets`, `pods`, and `openbaorestores` |
-| `pause`, `resume`, `maintenance`, `restart` | `get` and `patch` on `openbaoclusters`; with `--wait`, maintenance and restart also `list` `statefulsets` and `pods` |
+| `cluster status`, `cluster check` | `get` on the named `openbaoclusters` resource |
+| `cluster list` | `list` on `openbaoclusters` |
+| `cluster doctor`, `cluster support-bundle` | Named cluster `get` and namespace `list` on `statefulsets`, `pods`, and `openbaorestores` |
+| `cluster pause`, `cluster resume`, `cluster maintenance`, `cluster restart` | Named cluster `get` and `patch`. Maintenance and restart waits also list `statefulsets` and `pods` |
+| `cluster observe` | Named cluster `get` and the same workload reads as the saved operation |
+| `config list policies`, `config list connections` | `list` on the selected kind, `openbaopolicies` or `openbaoconnections` |
+| `config status`, `config doctor` | `get` on the named policy or connection. With `--connection`, read both named objects |
+| `config doctor connection/NAME --dependents` | Named connection `get` and namespace `list` on `openbaopolicies` |
+| `config check`, `config adoption compare`, `config adoption verify` | `get` on the named policy and its selected connection in the same namespace |
 
-No command needs Secret access, Pod logs, `exec`, or port forwarding. If both `kubebao.org` and `openbao.org` serve
-`OpenBaoCluster`, choose one with `--api-group`. Help, version, and offline bundle diagnosis need no cluster access.
+Lifecycle commands use discovery for `kubebao.org` or `openbao.org`. If both APIs serve `OpenBaoCluster`, choose
+one with `--api-group`. Saved requests already specify the API group. Config commands read `config.kubebao.org`
+directly. Help, version, completion script generation, and offline bundle diagnosis need no cluster access.
+No command needs Secret access, Pod logs, `exec`, or port forwarding.
+
+The control permissions in the table cover API authorization. Admission can reject existing fields even when
+the caller can patch the selected resource. A custom plugin command can require delegated `usecustomexecutables`
+on the named `openbaoclusters.kubebao.org` resource. Leave special permissions out of default roles. Ask the
+platform owner to [review the admission requirements](controls.md#submission).
 
 ## Verify an installation
 

@@ -2,24 +2,27 @@
 
 ## Overview
 
-The Go executable provides cluster status, workload and recovery diagnosis, support bundles, offline diagnosis,
-guarded controls, local archive packaging, and development checks. Status reads one named `OpenBaoCluster` through the
-caller's kubeconfig and projects public v1alpha1 fields into a typed observation. Separate API adapters support `kubebao.org` and
-`openbao.org`, unambiguous API discovery, explicit selection, and UID-pinned polling.
+The CLI has two independent command groups. Both select Kubernetes credentials and a namespace from
+the caller's kubeconfig. Neither requires the console, a separate service, or direct OpenBao access.
 
-`status` does not collect related workloads or restore requests. It reports the restore-hold
-annotation and legacy cluster restore fields, with their limits identified. Maintenance annotation propagation and current
-`OpenBaoRestore` progress remain uncollected by status. See [status](status.md).
+- `cluster` selects an unambiguous `OpenBaoCluster` API in `kubebao.org` or `openbao.org`. Status and checks
+  read the named cluster. Doctor and support collection add bounded reads of StatefulSets, Pods, and
+  restore requests. Saved requests and support bundles retain their own schemas.
+- `config` uses `config.kubebao.org/v1alpha1` directly. Lists select one namespaced kind. Status reads one
+  named policy or connection. With `--connection`, the CLI validates the binding before reading the named
+  connection and confirming the policy UID. Only `config doctor connection/NAME --dependents` adds a
+  policy LIST to a named read. Adoption validates a bounded export before loading credentials.
 
-`doctor` adds bounded collection of associated StatefulSets, Pods, and restore requests. Pure rules explain readiness and
-recovery restrictions from that captured evidence. It does not change cluster state or collect logs. See [diagnosis](doctor.md).
+Status reports the operator's observations. A check evaluates one requested predicate against typed
+evidence. The shared client determines which observations can improve on the same revision. The CLI
+owns collection deadlines, polling, target pins, watch output, and process exit codes. A later sample
+cannot inherit a successful assertion from an earlier read.
 
 ## Safety model
 
-- **Read-only by default.** `list`, `status`, `doctor`, and `support-bundle` only read. They never pause a cluster or
-  enable maintenance to collect evidence.
-- **Reported, not probed.** Values come from the operator's status and from Kubernetes resources. `kubebao` does not
-  probe OpenBao, so a report describes what the operator observed, not live serving health.
+- **Read-only by default.** Only lifecycle controls can submit a Kubernetes change. Evidence collection never pauses
+  a cluster or enables maintenance.
+- **Reported state.** Values come from Kubernetes and the operator. They cannot establish current serving health.
 - **Unknown stays unknown.** Evidence that could not be read, or that the operator does not report, is shown as unknown.
   It never counts as healthy.
 - **Ownership by UID.** Related StatefulSets, Pods, and restores are matched through owner references and UIDs, never
@@ -27,20 +30,18 @@ recovery restrictions from that captured evidence. It does not change cluster st
 - **Guarded controls.** Each control changes one field and is bound to the cluster's UID, resource version, and
   generation, so it fails if the cluster changed since it was read. A request with an unknown outcome is never retried.
   API acceptance and operator observation are reported separately; `--wait` waits for the operator.
-- **Independent controls.** Pause and maintenance are separate. Maintenance never resumes a paused cluster.
+- **Independent controls.** Maintenance never resumes a paused cluster. A lifecycle pause does not stop config enforcement.
 - **Approved fields only.** Secrets, logs, provider messages, credentials, and arbitrary annotations are not collected.
   Review resource names in a support bundle before you share it.
 
 ## Scope
 
-`kubebao` connects to Kubernetes through the caller's kubeconfig. It requires neither the console nor a backend service.
-The operator retains responsibility for reconciliation and lifecycle safety.
+The CLI inspects applied configuration. It cannot preview Git changes, confirm another writer's
+retirement, or verify application permissions. Use the separate `openbao-config` exporter for adoption
+and `bao` for OpenBao administration. Backup execution, upgrades, restores, scaling, installation, and
+automatic repair remain outside the CLI's scope.
 
-The command set includes cluster listing, status, diagnosis, local support bundles, offline diagnosis, pause and resume, maintenance
-enable and disable, and guarded rolling restart. Backup execution, upgrades, restores, scaling, installation, and automatic repair remain
-outside its scope. General OpenBao administration continues through `bao`.
-
-The implementation separates:
+The implementation separates these responsibilities.
 
 - Kubernetes discovery, resource association, and collection.
 - Version-specific adapters into normalized, sanitized observations.
@@ -72,7 +73,7 @@ Use approved field projections before writing evidence to temporary storage or o
 contents, literal environment values, container arguments, arbitrary annotations, and self-init payloads by default.
 Bundles do not collect logs.
 
-Live and offline diagnosis consume the same normalized observations. The pinned client release defines the typed model
+Live and offline diagnosis consume the same normalized observations. The selected client defines the typed model
 and rules. Bundles record the CLI build, policy thresholds, and analysis reference time under one format marker.
 Offline analysis retains the captured times and makes no claim about current cluster state.
 Bundle readers enforce format, path, and size limits without extracting arbitrary files.

@@ -1,14 +1,14 @@
 # Diagnose operator and workload observations
 
-`kubebao doctor` collects Kubernetes evidence and maps shared diagnostic results into CLI findings.
+`kubebao cluster doctor` collects Kubernetes evidence and maps shared diagnostic results into CLI findings.
 
 ```sh
-kubebao doctor prod -n security
-kubebao doctor prod -n security --verbose
-kubebao doctor prod -n security --output json
-kubebao doctor prod -n security --fail-on error
-kubebao doctor prod -n security --max-backup-age 48h
-kubebao doctor --bundle prod-support.tar.gz
+kubebao cluster doctor prod -n security
+kubebao cluster doctor prod -n security --verbose
+kubebao cluster doctor prod -n security --output json
+kubebao cluster doctor prod -n security --fail-on error
+kubebao cluster doctor prod -n security --max-backup-age 48h
+kubebao cluster doctor --bundle prod-support.tar.gz
 ```
 
 The command accepts the [status](status.md) connection options and its native and legacy API adapters.
@@ -43,7 +43,7 @@ Independent approved evidence remains available after another scope fails.
 
 ## Rules and completeness
 
-The pinned client release defines diagnostic behavior. Rule IDs remain stable; policies select rules, thresholds, and
+The linked shared client defines diagnostic behavior. Rule IDs remain stable; policies select rules, thresholds, and
 the analysis reference time. No separate rule-set version is required.
 
 | Rule | Selected interpretation |

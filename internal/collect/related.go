@@ -42,30 +42,20 @@ func (c *Client) CollectDiagnostic(ctx context.Context) evidence.Snapshot {
 			Collection:   result.StatefulSets.Collection,
 			Observations: result.StatefulSets.Observations,
 		}
-		snapshot.Collection = append(snapshot.Collection, collectionStep(result.StatefulSets.Collection))
 	}
 	if result.Pods != nil {
 		input.Pods = &diagnose.ResourceInput[shared.Pod]{
 			Collection:   result.Pods.Collection,
 			Observations: result.Pods.Observations,
 		}
-		snapshot.Collection = append(snapshot.Collection, collectionStep(result.Pods.Collection))
 	}
 	if result.Restores != nil {
 		input.Restores = &diagnose.ResourceInput[shared.Restore]{
 			Collection:   result.Restores.Collection,
 			Observations: result.Restores.Observations,
 		}
-		snapshot.Collection = append(snapshot.Collection, collectionStep(result.Restores.Collection))
 	}
-	step := collectionStep(result.Verification.Read)
-	step.Action = "verify_target"
-	if result.Verification.After != nil {
-		step.UID = result.Verification.After.Identity.UID
-		step.ResourceVersion = text(result.Verification.After.ResourceVersion)
-		step.Generation = result.Verification.AfterGeneration.Value
-	}
-	snapshot.Collection = append(snapshot.Collection, step)
+	snapshot.Collection = append(snapshot.Collection, RelatedSteps(result)...)
 	snapshot.Related = projectRelated(result)
 	if result.Outcome != shared.CollectionComplete {
 		snapshot.ResultCode = "incomplete"
@@ -82,4 +72,36 @@ func (c *Client) CollectDiagnostic(ctx context.Context) evidence.Snapshot {
 	}
 	snapshot.CompletedAt = time.Now().UTC()
 	return snapshot
+}
+
+// RelatedSteps projects the bounded workload, restore and verification reads
+// for both diagnostic reports and read-only control observation.
+func RelatedSteps(result clientcollect.RelatedResult) []evidence.Step {
+	var steps []evidence.Step
+	for _, read := range []*shared.Collection{
+		relatedRead(result.StatefulSets), relatedRead(result.Pods), relatedRead(result.Restores),
+	} {
+		if read != nil {
+			steps = append(steps, collectionStep(*read))
+		}
+	}
+	if result.Verification.Read.Outcome == "" {
+		return steps
+	}
+	step := collectionStep(result.Verification.Read)
+	step.Action = "verify_target"
+	if result.Verification.After != nil {
+		step.UID = result.Verification.After.Identity.UID
+		step.ResourceVersion = text(result.Verification.After.ResourceVersion)
+		step.Generation = result.Verification.AfterGeneration.Value
+	}
+	steps = append(steps, step)
+	return steps
+}
+
+func relatedRead[T any](read *clientcollect.Result[T]) *shared.Collection {
+	if read == nil {
+		return nil
+	}
+	return &read.Collection
 }

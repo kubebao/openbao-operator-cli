@@ -66,11 +66,16 @@
                 kubebao version --output json > version.json
                 jq -e --arg commit '${commit}' --arg version 'v${version}' \
                   '.commit == $commit and .version == $version and .os == "${goos}" and .arch == "${goarch}"' version.json
-                kubectl-kubebao doctor --help > help.txt
-                test -s help.txt
-                kubectl_complete-kubebao maintenance "" > completion.txt
+                kubectl-kubebao cluster doctor --help > help.txt
+                grep -q 'kubectl kubebao cluster doctor' help.txt
+                kubectl-kubebao config check --help >> help.txt
+                grep -q 'kubectl kubebao config check' help.txt
+                kubectl_complete-kubebao cluster maintenance "" > completion.txt
                 grep -q '^enable' completion.txt
                 grep -q '^disable' completion.txt
+                kubectl_complete-kubebao config list "" >> completion.txt
+                grep -q '^policies' completion.txt
+                grep -q '^connections' completion.txt
                 test -s "${self.packages.${system}.kubebao}/share/bash-completion/completions/kubebao.bash"
                 mkdir "$out"
                 cp version.json help.txt completion.txt "$out/"

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kubebao/openbao-operator-cli/internal/evidence"
+	shared "github.com/kubebao/openbao-operator-client/evidence"
 )
 
 // TargetResult explains a collection result code for the selected cluster. Codes stay in JSON;
@@ -167,4 +168,34 @@ func Timestamp(value string, reference time.Time) string {
 		return value + " " + Faint("("+age+")")
 	}
 	return value
+}
+
+// TargetHeading makes the selected API and Kubernetes context visible on the first screen.
+func TargetHeading(kind string, target evidence.Target) string {
+	parts := []string{"namespace " + target.Namespace}
+	if target.Context != "" {
+		parts = append(parts, "context "+target.Context)
+	}
+	if target.APIGroup != "" {
+		parts = append(parts, target.APIGroup)
+	}
+	return kind + " " + Bold(target.Name) + "  " + Faint(strings.Join(parts, " · "))
+}
+
+// StrategyFields keeps a missing declaration distinct from the strategy the
+// operator accepted. A defaulted status cannot prove the requested value.
+func StrategyFields(requested, accepted shared.Text) []Field {
+	value := func(v shared.Text) string {
+		if v.State == shared.ValueReported && v.Value != nil {
+			return *v.Value
+		}
+		if v.State == shared.ValueInvalid {
+			return Paint(Unknown, "unrecognized")
+		}
+		return Paint(Unknown, "not reported")
+	}
+	return []Field{
+		{Label: "Requested strategy", Value: value(requested)},
+		{Label: "Accepted strategy", Value: value(accepted)},
+	}
 }

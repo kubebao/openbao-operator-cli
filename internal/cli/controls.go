@@ -26,36 +26,33 @@ func newPauseCommand(info buildinfo.Info, term *terminal, enabled bool) *cobra.C
 			short: "Pause operator reconciliation for a cluster",
 			long: "Pause operator reconciliation for one OpenBaoCluster by setting spec.paused=true.\n" +
 				"The operator stops changing the cluster's resources until it is resumed. Pausing does not\n" +
-				"stop OpenBao or Jobs that already started, and it does not enable maintenance mode.",
-			example: "  kubebao pause prod -n security --wait",
+				"stop OpenBao, running Jobs, or configuration enforcement. Maintenance stays independent.",
+			example: "  kubebao cluster pause prod -n security --wait",
 		}, operations.ControlPause, true)
 	}
 	return newControlCommand(info, term, "resume", controlHelp{
 		short: "Resume operator reconciliation for a cluster",
 		long: "Resume operator reconciliation for one OpenBaoCluster by setting spec.paused=false.\n" +
 			"Resuming does not change maintenance mode.",
-		example: "  kubebao resume prod -n security --wait",
+		example: "  kubebao cluster resume prod -n security --wait",
 	}, operations.ControlPause, false)
 }
 
 func newMaintenanceCommand(info buildinfo.Info, term *terminal) *cobra.Command {
-	command := &cobra.Command{
-		Use: "maintenance", Short: "Enable or disable maintenance mode",
-		Long: "Set spec.maintenance.enabled on one OpenBaoCluster. The operator propagates maintenance\n" +
-			"to its StatefulSets and Pods. Maintenance and pause are independent: maintenance never\n" +
-			"resumes a paused cluster, and a paused operator cannot propagate maintenance.",
-		Args: cobra.NoArgs,
-	}
+	command := commandGroup("maintenance", "Enable or disable maintenance mode")
+	command.Long = "Set spec.maintenance.enabled on one OpenBaoCluster. The operator propagates maintenance\n" +
+		"to its StatefulSets and Pods. Maintenance and pause are independent: maintenance never\n" +
+		"resumes a paused cluster, and a paused operator cannot propagate maintenance."
 	command.AddCommand(
 		newControlCommand(info, term, "enable", controlHelp{
 			short:   "Enable maintenance mode for a cluster",
 			long:    "Enable maintenance mode for one OpenBaoCluster by setting spec.maintenance.enabled=true.",
-			example: "  kubebao maintenance enable prod -n security --wait",
+			example: "  kubebao cluster maintenance enable prod -n security --wait",
 		}, operations.ControlMaintenance, true),
 		newControlCommand(info, term, "disable", controlHelp{
 			short:   "Disable maintenance mode for a cluster",
 			long:    "Disable maintenance mode for one OpenBaoCluster by setting spec.maintenance.enabled=false.",
-			example: "  kubebao maintenance disable prod -n security --dry-run",
+			example: "  kubebao cluster maintenance disable prod -n security --dry-run",
 		}, operations.ControlMaintenance, false),
 	)
 	return command
@@ -68,8 +65,8 @@ const guardedRequestHelp = "\n\nThe request changes only that field and is rejec
 func newControlCommand(
 	info buildinfo.Info, term *terminal, name string, help controlHelp, kind operations.Control, enabled bool,
 ) *cobra.Command {
-	access := collect.Options{RequestTimeout: 30 * time.Second, UserAgent: "kubebao/" + info.Version}
-	options := control.Options{Control: kind, Enabled: enabled, WaitTimeout: 2 * time.Minute, PollInterval: 2 * time.Second}
+	access := term.access(info)
+	options := control.Options{Control: kind, Enabled: enabled, WaitTimeout: defaultWaitTimeout, PollInterval: defaultPollInterval}
 	output := "text"
 	command := &cobra.Command{
 		Use: name + " NAME", Short: help.short, Long: help.long + guardedRequestHelp, Example: help.example,
@@ -87,10 +84,11 @@ func newControlCommand(
 				return err
 			}
 			progress := waitProgress(term.stderr(command), &options)
+			started := time.Now().UTC()
 			report := control.Run(command.Context(), client, options)
 			progress.Clear()
 			if output == "json" {
-				err = writeJSON(command.OutOrStdout(), report)
+				err = writeControlJSON(command, started, report)
 			} else {
 				out := term.stdout(command)
 				err = control.WriteText(out, report, options, control.TextOptions{Width: out.Width()})
@@ -122,7 +120,7 @@ func addControlFlags(command *cobra.Command, options *control.Options, output *s
 	flags.BoolVar(&options.DryRun, "dry-run", false, "Validate through API server dry-run without persisting the change")
 	flags.BoolVar(&options.Wait, "wait", false, "Wait until later evidence shows the operator applied the change")
 	flags.DurationVar(&options.WaitTimeout, "wait-timeout", options.WaitTimeout, "Maximum time to wait after submission")
-	flags.DurationVar(&options.PollInterval, "poll-interval", options.PollInterval, "Delay between checks while waiting; minimum 100ms")
+	addPollInterval(command, &options.PollInterval)
 	completeOutput(command)
 }
 
@@ -151,7 +149,7 @@ func validateWait(options control.Options) error {
 	if options.Wait && options.DryRun {
 		return errors.New("--wait cannot be combined with --dry-run")
 	}
-	if options.WaitTimeout <= 0 || options.PollInterval < 100*time.Millisecond {
+	if options.WaitTimeout <= 0 || options.PollInterval < minPollInterval {
 		return errors.New("wait timeout must be positive and poll interval must be at least 100ms")
 	}
 	return nil
@@ -159,7 +157,7 @@ func validateWait(options control.Options) error {
 
 // waitProgress shows a transient line on an interactive standard error while --wait polls.
 func waitProgress(stderr *render.Output, options *control.Options) *render.Progress {
-	if !options.Wait || !stderr.Terminal() {
+	if !options.Wait || !stderr.Terminal() || !stderr.Styled() {
 		return nil
 	}
 	progress, started := render.NewProgress(stderr), time.Now()
@@ -169,7 +167,7 @@ func waitProgress(stderr *render.Output, options *control.Options) *render.Progr
 			render.Duration(time.Since(started)),
 			render.Duration(options.WaitTimeout),
 		)
-		if reasons := control.Reasons(assessment.Reasons); reasons != "" {
+		if reasons := control.Reasons(&assessment); reasons != "" {
 			text += ": " + reasons
 		}
 		progress.Update(text)

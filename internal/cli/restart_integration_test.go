@@ -38,7 +38,7 @@ func TestOperatorRestartAndRollout(t *testing.T) {
 		"--kubeconfig", config.kubeconfig, "--context", config.context, "--namespace", config.namespace,
 		"--api-group", "kubebao.org", "--request-timeout", "15s", "--output", "json",
 	}
-	dry := executeRuntimeRestart(t, ctx, append([]string{"restart", config.cluster, "--dry-run"}, flags...))
+	dry := executeRuntimeRestart(t, ctx, append([]string{"cluster", "restart", config.cluster, "--dry-run"}, flags...))
 	if dry.Submission == nil || dry.Submission.Outcome != operations.OutcomeDryRunAccepted || dry.Assessment != nil ||
 		dry.Plan == nil || dry.Plan.Target.Identity.UID != config.targetUID || dry.Submission.Requests != 1 {
 		t.Fatal("server dry-run did not retain hypothetical acceptance for the declared UID")
@@ -48,7 +48,7 @@ func TestOperatorRestartAndRollout(t *testing.T) {
 		t.Fatal("server dry-run changed the persisted restart marker or Pod identities")
 	}
 	report := executeRuntimeRestart(t, ctx, append([]string{
-		"restart", config.cluster, "--wait", "--wait-timeout", "5m", "--poll-interval", "1s",
+		"cluster", "restart", config.cluster, "--wait", "--wait-timeout", "5m", "--poll-interval", "1s",
 	}, flags...))
 	if report.Submission == nil || report.Submission.Outcome != operations.OutcomeAccepted || report.Submission.Requests != 1 ||
 		report.Assessment == nil || report.Assessment.State != operations.AssessmentObserved || report.Plan == nil ||

@@ -8,14 +8,15 @@ generation from omission.
 
 ## Shared client
 
-The CLI pins the public client candidate `v0.2.1-0.20261211122006-f6cdc4fea5af`, commit
-`f6cdc4fea5afddd83d9150ea6c4876796e517726`, in `go.mod`. The pinned client defines the typed
-evidence model, API projections, guarded control plans, and diagnostic semantics. Evidence and diagnostic policies have
-no separate schema or rule-set versions. The CLI keeps command JSON at `schemaVersion: "v1"` through presentation
+The CLI pins shared client version `v0.2.1-0.20261221223005-6f69bf2cb155`, commit
+`6f69bf2cb1552b08cbfb53a0523bb00ec34f31ef`, in `go.mod`. The client defines the typed evidence model,
+API projections, guarded control plans, and diagnostic rules. Evidence and diagnostic policies have no
+separate version numbers. The CLI keeps command JSON at `schemaVersion: "v1"` through presentation
 mappings. Support bundles use one format marker.
 
-Release builds use that exact dependency with `GOWORK=off` and no local replacement. The client's
-[compatibility document](https://github.com/kubebao/openbao-operator-client/blob/f6cdc4fea5afddd83d9150ea6c4876796e517726/docs/compatibility.md)
+Release builds require the exact published client in `go.mod` with `GOWORK=off` and no local replacement.
+The pinned client's
+[compatibility document](https://github.com/kubebao/openbao-operator-client/blob/6f69bf2cb1552b08cbfb53a0523bb00ec34f31ef/docs/compatibility.md)
 describes its adapter sources and validation levels.
 
 ## API groups
@@ -24,10 +25,21 @@ Separate adapters read `kubebao.org/v1alpha1` and `openbao.org/v1alpha1`. Automa
 group that serves `OpenBaoCluster`. `--api-group` reads only the selected group. After selection, the group and UID stay
 pinned. Migration annotations do not establish identity across groups.
 
+[Config policy checks](config.md) use only `config.kubebao.org/v1alpha1`. The client
+reads the named policy before it reads the selected connection. It checks the policy binding before
+that second read. Lists require `list` permission for the selected kind and namespace scope.
+See [shared client development](development.md#shared-client-development) to verify the linked client.
+
 ## Validation levels
 
-Saved-request continuation and connection-preserving follow-up commands have synthetic command and shell-argument
-regressions. These checks do not add operator runtime qualification to the baselines below.
+The development commands have local HTTP, shell-argument, and pseudo-terminal tests. Configuration cases
+use projected producer observations and synthetic failures for Observe, Enforce, drift, post-write confirmation,
+legacy schemas, denied reads, and replaced objects. Older custom resource definitions can admit a Ready
+condition without the structured comparison needed by `config check` or adoption.
+
+Lifecycle cases cover both generation acknowledgements, completed test digests, independently reported active
+tests, saved requests, blocked controls, and a simulated three-voter partition sequence. The local tests do
+not extend the installed operator baselines below.
 
 ### Distribution
 

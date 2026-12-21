@@ -88,7 +88,7 @@ func TestDoctorCommandResults(t *testing.T) {
 			server := doctorServer(t, tc.ready, tc.denied)
 			var stdout, stderr bytes.Buffer
 			code := Execute(context.Background(), []string{
-				"doctor", "prod", "--kubeconfig", statusConfig(t, server.URL),
+				"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, server.URL),
 				"--api-group", "openbao.org", "--fail-on", tc.threshold, "-o", "json",
 			}, &stdout, &stderr)
 			var report diagnosticReport
@@ -111,7 +111,7 @@ func TestDoctorCommandResults(t *testing.T) {
 func TestDoctorVerboseOutputAndWriteFailure(t *testing.T) {
 	t.Parallel()
 	server := doctorServer(t, false, false)
-	args := []string{"doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org", "--verbose"}
+	args := []string{"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org", "--verbose"}
 	var stdout, stderr bytes.Buffer
 	if code := Execute(context.Background(), args, &stdout, &stderr); code != 2 || !strings.Contains(stdout.String(), "KBAO-POD-001") ||
 		!strings.Contains(stdout.String(), "uid pod") || !strings.Contains(stdout.String(), "Rule coverage") ||
@@ -129,7 +129,7 @@ func TestDoctorRejectsThresholdBeforeLoadingCredentials(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Execute(
 		context.Background(),
-		[]string{"doctor", "prod", "--kubeconfig", "/does/not/exist", "--fail-on", "major"},
+		[]string{"cluster", "doctor", "prod", "--kubeconfig", "/does/not/exist", "--fail-on", "major"},
 		&stdout,
 		&stderr,
 	)
@@ -157,7 +157,7 @@ func TestDoctorIncompleteEvaluationPrecedesConfirmedFindings(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Execute(
 		context.Background(),
-		[]string{"doctor", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--fail-on", "none", "-o", "json"},
+		[]string{"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--fail-on", "none", "-o", "json"},
 		&stdout,
 		&stderr,
 	)

@@ -26,7 +26,7 @@ in
       ../THIRD_PARTY_LICENSES
     ];
   };
-  vendorHash = "sha256-mSApi7ASXCylxi+B8/y3zQWmdeZa1dxmWimgJwXpk3Q=";
+  vendorHash = "sha256-moqz6RsB/gT09r6JaRlaODAV8KXYcGJjetrkYbRiFQE=";
   overrideModAttrs = _: { name = "kubebao-go-modules"; };
   subPackages = [ "cmd/kubebao" ];
   env = {
@@ -56,7 +56,7 @@ in
     install -m644 THIRD_PARTY_LICENSES "$out/share/licenses/kubebao/THIRD_PARTY_LICENSES"
   '';
   meta = {
-    description = "Diagnose and control clusters managed by the OpenBao Operator";
+    description = "Inspect OpenBao clusters, connections, and policies and submit guarded cluster controls";
     homepage = "https://github.com/kubebao/openbao-operator-cli";
     license = lib.licenses.asl20;
     mainProgram = "kubebao";

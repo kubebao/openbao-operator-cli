@@ -1,8 +1,11 @@
 package control
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,10 +38,10 @@ func controlAction(options Options) action {
 			field: "spec.maintenance.enabled",
 			value: strconv.FormatBool(options.Enabled),
 		}
-		a.observed = "The operator removed the maintenance annotation from every managed StatefulSet and Pod."
+		a.observed = "Every managed StatefulSet and Pod has cleared the maintenance annotation."
 		if options.Enabled {
 			a.done = "enabled"
-			a.observed = "The operator applied the maintenance annotation to every managed StatefulSet and Pod."
+			a.observed = "Every managed StatefulSet and Pod carries the maintenance annotation."
 		}
 		return a
 	}
@@ -59,6 +62,7 @@ func WriteText(writer io.Writer, report Report, options Options, text TextOption
 	a := controlAction(options)
 	v := view{target: report.Target, text: text, action: a, result: report.ResultCode, submission: report.Submission}
 	v.assessment = report.Assessment
+	v.collection = report.Collection
 	v.readOnly, v.requestFile = report.ReadOnly, report.RequestFile
 	for _, warning := range report.Warnings {
 		if warning == "maintenance_propagation_blocked_paused" {
@@ -79,10 +83,21 @@ func WriteRestartText(writer io.Writer, report RestartReport, text TextOptions) 
 		a.value = report.Plan.RestartAt
 	}
 	v := view{
-		target: report.Target, text: text, action: a, result: report.ResultCode, submission: report.Submission,
-		assessment: report.Assessment, readOnly: report.ReadOnly, requestFile: report.RequestFile,
+		target:      report.Target,
+		text:        text,
+		action:      a,
+		result:      report.ResultCode,
+		submission:  report.Submission,
+		blockers:    report.Blockers,
+		assessment:  report.Assessment,
+		collection:  report.Collection,
+		readOnly:    report.ReadOnly,
+		requestFile: report.RequestFile,
 	}
 	extra := []render.Field{}
+	if report.Strategy != nil {
+		extra = append(extra, render.StrategyFields(report.Strategy.Requested, report.Strategy.Accepted)...)
+	}
 	if report.Assessment != nil {
 		extra = append(extra,
 			render.Field{Label: "Marker configured", Value: boolean(report.Assessment.Configured)},
@@ -92,6 +107,8 @@ func WriteRestartText(writer io.Writer, report RestartReport, text TextOptions) 
 }
 
 type view struct {
+	blockers      []operations.RestartBlocker
+	collection    []evidence.Step
 	readOnly      bool
 	requestFile   string
 	target        evidence.Target
@@ -108,13 +125,32 @@ func (v view) write(writer io.Writer, extra []render.Field) error {
 		v.text.Width = 100
 	}
 	tone, headline, notes, next := v.outcome()
+	switch {
+	case v.hasReason(operations.ReasonRestartStrategy):
+		notes = append(
+			[]string{"The StatefulSet update strategy blocks verification. Check spec.updateStrategy.type for OnDelete."},
+			notes...)
+	case waitingForRestartGeneration(v.assessment) && len(v.blockers) == 0:
+		notes = append([]string{operations.RestartGenerationUnconfirmed.Summary()}, notes...)
+	case v.hasReason(operations.ReasonRestartPartition):
+		notes = append([]string{
+			"A StatefulSet still has a positive rolling update partition. Wait for the operator to finish replacing Pods.",
+			"Continue observing this restart. Do not submit a new restart or change the partition.",
+		}, notes...)
+	}
+	for _, blocker := range v.blockers {
+		notes = append(notes, blocker.Summary())
+	}
+	if v.action.field == "spec.maintenance.enabled" {
+		notes = append(notes, "Maintenance does not grant permission to change workloads.")
+	}
 	if v.readOnly {
 		notes = append(
 			notes,
 			"Read-only observation. The saved request records intent, not API acceptance or the cause of the current state.",
 		)
 	}
-	if v.requestFile != "" && v.result != "observed" && v.result != "invalid_request_target" {
+	if v.canContinue() {
 		next = append([]step{{
 			"Continue verification without submitting a change:",
 			render.ClusterCommand(v.target, "observe", "--request-file", v.requestFile, "--wait"),
@@ -122,6 +158,10 @@ func (v view) write(writer io.Writer, extra []render.Field) error {
 	}
 	var b strings.Builder
 	b.WriteString(render.Status(tone, headline) + "\n")
+	if v.target.Context != "" {
+		b.WriteString(render.Faint("  Context "+v.target.Context+" · namespace "+v.target.Namespace+" · "+
+			orUnknown(v.target.APIGroup)) + "\n")
+	}
 	for _, note := range notes {
 		b.WriteString(render.Wrap(note, v.text.Width, "  ") + "\n")
 	}
@@ -146,19 +186,34 @@ func (v view) write(writer io.Writer, extra []render.Field) error {
 	switch {
 	case v.assessment != nil:
 		value := assessmentState(v.assessment.State)
-		if reasons := Reasons(v.assessment.Reasons); reasons != "" {
+		if reasons := Reasons(v.assessment); reasons != "" {
 			value += render.Faint(" · " + reasons)
 		}
 		fields = append(fields, render.Field{Label: "Observation", Value: value})
-	case v.submission != nil && v.submission.Outcome != operations.OutcomeDryRunAccepted:
-		fields = append(fields, render.Field{Label: "Observation", Value: render.Faint("not checked (use --wait)")})
+	case v.result == "accepted":
+		fields = append(fields, render.Field{Label: "Observation", Value: render.Faint("not requested")})
 	}
 	fields = append(fields, extra...)
 	b.WriteString("\n" + render.Fields(fields, "  "))
+	if table := render.CollectionTable(v.collection, false, "  "); table != "" {
+		b.WriteString("\n" + render.Heading("Collection problems") + "\n" + table)
+	}
 	if _, err := io.WriteString(writer, b.String()); err != nil {
 		return fmt.Errorf("write control result: %w", err)
 	}
 	return nil
+}
+
+func (v view) canContinue() bool {
+	if v.requestFile == "" {
+		return false
+	}
+	switch v.result {
+	case "observed", "invalid_request_target", "resource_deleted", "resource_replaced":
+		return false
+	}
+	return v.readOnly || v.submission != nil &&
+		(v.submission.Outcome == operations.OutcomeAccepted || v.submission.Outcome == operations.OutcomeUnknown)
 }
 
 // step is a suggested next action, optionally with a command to copy.
@@ -173,15 +228,15 @@ func (v view) outcome() (render.Tone, string, []string, []step) {
 		return v.observationOutcome()
 	}
 	name, a := v.target.Name, v.action
-	status := step{"Check the current state:", v.command("kubebao status")}
-	resume := step{"Resume reconciliation when ready; kubebao never resumes implicitly:", v.command("kubebao resume")}
+	status := step{"Check the current state:", v.command("status")}
+	resume := step{"Resume reconciliation when ready; kubebao never resumes implicitly:", v.command("resume")}
 	switch v.result {
 	case "dry_run_accepted":
 		return render.Good, "Dry run: the API server would accept " + a.field + " = " + a.value,
 			[]string{"Nothing was changed."}, nil
 	case "accepted":
 		notes := []string{"The API server accepted the change. The operator's response was not checked."}
-		next := []step{{"Wait for the operator next time with --wait, or check the current state:", v.command("kubebao status")}}
+		next := []step{{"Check the current state:", v.command("status")}}
 		if v.pausedWarning {
 			notes = append(
 				notes,
@@ -198,7 +253,7 @@ func (v view) outcome() (render.Tone, string, []string, []step) {
 		return render.Good, a.noun + " confirmed for " + name, notes, nil
 	case "observation_blocked":
 		notes := []string{"Later evidence does not confirm the requested state; a restriction blocks the operator."}
-		next := []step{{"Find the blocking restriction:", v.command("kubebao status")}}
+		next := []step{{"Find the blocking restriction:", v.command("status")}}
 		if v.pausedWarning || v.hasReason(operations.ReasonPaused) {
 			notes = append(notes, "Reconciliation is paused.")
 			next = []step{resume}
@@ -207,7 +262,10 @@ func (v view) outcome() (render.Tone, string, []string, []step) {
 	case "wait_incomplete":
 		return render.Unknown, "Stopped waiting before the operator confirmed the change",
 			[]string{"Verification timed out or was interrupted. The request was not retried; nothing was undone."},
-			[]step{{"Check progress:", v.command("kubebao status")}}
+			[]step{{"Check progress:", v.command("status")}}
+	case "observation_incomplete":
+		return render.Unknown, "The requested state is not confirmed",
+			[]string{"A required read failed. The request was not retried."}, []step{status}
 	case "assessment_incomplete":
 		return render.Unknown, "Submitted, but the result could not be assessed",
 			[]string{"Later evidence was incomplete, so the operator's response is unknown. The request was not retried."},
@@ -215,27 +273,30 @@ func (v view) outcome() (render.Tone, string, []string, []step) {
 	case "unknown":
 		return render.Unknown, "Submission outcome unknown",
 			[]string{"The request may or may not have been applied. It was not retried."},
-			[]step{{"Check the current state before trying again:", v.command("kubebao status")}}
+			[]step{{"Check the current state without submitting another request:", v.command("status")}}
 	case "denied":
 		return render.Bad, a.noun + " denied by the API server",
-			[]string{"Your credentials lack permission. Controls need get and patch on openbaoclusters."}, nil
+			[]string{"Check get and patch access for this cluster and ask the platform owner to review admission policy."}, []step{status}
 	case "conflict":
 		return render.Bad, "Not applied: the cluster changed after it was read",
 			[]string{"The request was guarded by UID, resource version, and generation, and was not retried."},
-			[]step{{text: "Run the command again to act on the current state."}}
-	case "invalid":
-		return render.Bad, "Rejected by the API server as invalid",
-			[]string{"Validation or a patch precondition failed (HTTP 422). The request was not retried."},
 			[]step{status}
+	case "invalid":
+		notes := []string{"Check the request and validation rules. The request was not retried."}
+		if v.submission != nil && v.submission.StatusCode == http.StatusUnprocessableEntity {
+			notes = []string{
+				"HTTP 422 can mean that validation rejected the object or that a concurrent change failed a patch test.",
+				"Admission can check existing fields. Ask the platform owner to review the policy. The request was not retried.",
+			}
+		}
+		return render.Bad, "Rejected by the API server as invalid", notes, []step{status}
 	case "rate_limited":
 		return render.Bad, "Rate limited by the API server", []string{"The request was not retried."},
 			[]step{{text: "Try again later."}}
 	case "not_submitted":
 		return render.Unknown, "Request not submitted", []string{"The request was cancelled before it was sent."}, nil
 	case "restart_blocked":
-		return render.Bad, "Restart not submitted: a restriction blocks it",
-			[]string{"Pause, a restore hold, an operation lock, break glass, or a blue/green upgrade prevents a rolling restart."},
-			[]step{{"See which restriction is active:", v.command("kubebao status")}}
+		return render.Bad, "Restart not submitted", nil, []step{{"Inspect the current restrictions:", v.command("status")}}
 	case "invalid_control_evidence", "invalid_restart_evidence":
 		return render.Bad, "Not submitted: the cluster evidence is not safe to act on",
 			[]string{"The cluster is being deleted, has unacknowledged changes, or reports fields kubebao cannot interpret."},
@@ -259,7 +320,7 @@ func (v view) outcome() (render.Tone, string, []string, []step) {
 }
 
 func (v view) observationOutcome() (render.Tone, string, []string, []step) {
-	status := []step{{"Check the current state:", v.command("kubebao status")}}
+	status := []step{{"Check the current state:", v.command("status")}}
 	switch v.result {
 	case "observed":
 		return render.Good, v.action.noun + " confirmed for " + v.target.Name, []string{v.action.observed}, nil
@@ -294,7 +355,7 @@ func (v view) hasReason(reason operations.AssessmentReason) bool {
 
 // command builds a follow-up for the same local connection and selected API group.
 func (v view) command(base string) string {
-	return render.ClusterCommand(v.target, strings.TrimPrefix(base, "kubebao "), v.target.Name)
+	return render.ClusterCommand(v.target, base, v.target.Name)
 }
 
 func submission(outcome operations.Outcome) string {
@@ -325,10 +386,40 @@ func assessmentState(state operations.AssessmentState) string {
 	}
 }
 
+// An unacknowledged cluster generation triggers the restart guard itself.
+// An insufficient assessment with only this pair does not establish a separate restriction.
+func waitingForRestartGeneration(a *operations.Assessment) bool {
+	return a != nil && a.State == operations.AssessmentInsufficient && len(a.Reasons) == 2 &&
+		slices.Contains(a.Reasons, operations.ReasonGeneration) && slices.Contains(a.Reasons, operations.ReasonRestartBlocked)
+}
+
+// OrderedReasons ranks specific report reasons without changing the saved assessment.
+func OrderedReasons(a *operations.Assessment) []operations.AssessmentReason {
+	if waitingForRestartGeneration(a) {
+		return []operations.AssessmentReason{operations.ReasonGeneration}
+	}
+	order := func(r operations.AssessmentReason) int {
+		switch r {
+		case operations.ReasonTargetChanged, operations.ReasonTargetDeleting,
+			operations.ReasonRestartBlocked, operations.ReasonRestartStrategy, operations.ReasonPaused:
+			return 0
+		case operations.ReasonRestartPartition:
+			return 2
+		case operations.ReasonRestartMarker, operations.ReasonRolloutRevision, operations.ReasonRolloutReadiness:
+			return 3
+		default:
+			return 1
+		}
+	}
+	ordered := slices.Clone(a.Reasons)
+	slices.SortStableFunc(ordered, func(a, b operations.AssessmentReason) int { return cmp.Compare(order(a), order(b)) })
+	return ordered
+}
+
 // Reasons explains assessment reasons in a sentence fragment.
-func Reasons(reasons []operations.AssessmentReason) string {
-	phrases := make([]string, 0, len(reasons))
-	for _, reason := range reasons {
+func Reasons(a *operations.Assessment) string {
+	phrases := make([]string, 0, len(a.Reasons))
+	for _, reason := range OrderedReasons(a) {
 		phrases = append(phrases, reasonPhrase(reason))
 	}
 	return strings.Join(phrases, "; ")
@@ -377,7 +468,9 @@ func reasonPhrase(reason operations.AssessmentReason) string {
 	case operations.ReasonRestartBlocked:
 		return "a restriction blocks the restart"
 	case operations.ReasonRestartStrategy:
-		return "the update strategy does not support observing a restart"
+		return "the StatefulSet update strategy does not support a rolling restart"
+	case operations.ReasonRestartPartition:
+		return "the rolling update partition has not cleared"
 	case operations.ReasonRestartMarker:
 		return "the restart marker has not reached every workload"
 	case operations.ReasonRolloutRevision:

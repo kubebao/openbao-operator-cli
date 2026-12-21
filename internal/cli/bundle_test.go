@@ -39,12 +39,12 @@ func TestSupportBundleCommandAndOfflineDiagnosis(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "prod.tar.gz")
 			var stdout, stderr bytes.Buffer
 			code := Execute(context.Background(), []string{
-				"support-bundle", "prod", "--kubeconfig", statusConfig(t, server.URL), "--output-file", path, "-o", "json",
+				"cluster", "support-bundle", "prod", "--kubeconfig", statusConfig(t, server.URL), "--output-file", path, "-o", "json",
 				"--max-backup-age", "48h",
 			}, &stdout, &stderr)
 			var result bundleResult
 			if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || code != tc.collectionCode || result.ExitCode != code ||
-				result.OutputFile != path {
+				strings.Contains(stdout.String(), path) || strings.Contains(stdout.String(), `"outputFile"`) {
 				t.Fatalf("collection result: code=%d stdout=%s stderr=%s", code, &stdout, &stderr)
 			}
 			stored, err := bundle.Read(context.Background(), path)
@@ -61,7 +61,7 @@ func TestSupportBundleCommandAndOfflineDiagnosis(t *testing.T) {
 			server.Close()
 			stdout.Reset()
 			stderr.Reset()
-			code = Execute(context.Background(), []string{"doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr)
+			code = Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr)
 			var replay diagnosticReport
 			if json.Unmarshal(stdout.Bytes(), &replay) != nil || code != tc.doctorCode || replay.Source != "bundle" {
 				t.Fatalf("offline result: code=%d stdout=%s stderr=%s", code, &stdout, &stderr)
@@ -76,7 +76,7 @@ func TestSupportBundleCommandAndOfflineDiagnosis(t *testing.T) {
 			}
 			stdout.Reset()
 			stderr.Reset()
-			_ = Execute(context.Background(), []string{"doctor", "--bundle", path}, &stdout, &stderr)
+			_ = Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path}, &stdout, &stderr)
 			if !strings.Contains(stdout.String(), "Offline diagnosis of prod") {
 				t.Fatal("text output does not identify captured evidence")
 			}
@@ -89,7 +89,7 @@ func TestLiveReportCanBeBundledAndReplayedExactly(t *testing.T) {
 	server := doctorServer(t, false, false)
 	var stdout, stderr bytes.Buffer
 	if code := Execute(context.Background(), []string{
-		"doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--max-backup-age", "72h", "-o", "json",
+		"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--max-backup-age", "72h", "-o", "json",
 	}, &stdout, &stderr); code != 2 {
 		t.Fatalf("live diagnosis: %d %s", code, &stderr)
 	}
@@ -105,7 +105,7 @@ func TestLiveReportCanBeBundledAndReplayedExactly(t *testing.T) {
 	server.Close()
 	stdout.Reset()
 	stderr.Reset()
-	code := Execute(context.Background(), []string{"doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr)
+	code := Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path, "-o", "json"}, &stdout, &stderr)
 	var replay diagnosticReport
 	if err := json.Unmarshal(stdout.Bytes(), &replay); err != nil {
 		t.Fatal(err)
@@ -119,14 +119,14 @@ func TestLiveReportCanBeBundledAndReplayedExactly(t *testing.T) {
 func TestBundleInputValidationPrecedesCredentials(t *testing.T) {
 	t.Parallel()
 	cases := [][]string{
-		{"doctor", "--bundle", "missing.tar.gz", "--kubeconfig", "/does/not/exist"},
-		{"doctor", "prod", "--bundle", "missing.tar.gz"},
-		{"doctor", "--bundle", ""},
-		{"doctor", "--bundle", "missing.tar.gz", "--max-backup-age", "1h"},
-		{"doctor", "prod", "--max-backup-age", "0", "--kubeconfig", "/does/not/exist"},
-		{"doctor", "prod", "--max-backup-age", "-1h", "--kubeconfig", "/does/not/exist"},
-		{"support-bundle", "prod", "--kubeconfig", "/does/not/exist"},
-		{"support-bundle", "prod", "--max-backup-age", "0", "--kubeconfig", "/does/not/exist"},
+		{"cluster", "doctor", "--bundle", "missing.tar.gz", "--kubeconfig", "/does/not/exist"},
+		{"cluster", "doctor", "prod", "--bundle", "missing.tar.gz"},
+		{"cluster", "doctor", "--bundle", ""},
+		{"cluster", "doctor", "--bundle", "missing.tar.gz", "--max-backup-age", "1h"},
+		{"cluster", "doctor", "prod", "--max-backup-age", "0", "--kubeconfig", "/does/not/exist"},
+		{"cluster", "doctor", "prod", "--max-backup-age", "-1h", "--kubeconfig", "/does/not/exist"},
+		{"cluster", "support-bundle", "prod", "--kubeconfig", "/does/not/exist"},
+		{"cluster", "support-bundle", "prod", "--max-backup-age", "0", "--kubeconfig", "/does/not/exist"},
 	}
 	for _, args := range cases {
 		var stdout, stderr bytes.Buffer
@@ -141,7 +141,7 @@ func TestBundleInputValidationPrecedesCredentials(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), []string{
-		"support-bundle", "prod", "--output-file", path, "--kubeconfig", "/does/not/exist",
+		"cluster", "support-bundle", "prod", "--output-file", path, "--kubeconfig", "/does/not/exist",
 	}, &stdout, &stderr)
 	if code != 1 || !strings.Contains(stderr.String(), "--overwrite") {
 		t.Fatal("existing destination did not stop before credential loading")
@@ -169,7 +169,7 @@ func TestInterruptedCollectionPublishesPartialBundle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "interrupted.tar.gz")
 	var stdout, stderr bytes.Buffer
 	code := Execute(ctx, []string{
-		"support-bundle", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--output-file", path,
+		"cluster", "support-bundle", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--output-file", path,
 	}, &stdout, &stderr)
 	if code != 3 || !strings.Contains(stdout.String(), path) {
 		t.Fatalf("interrupted evidence was not published: %d %s %s", code, &stdout, &stderr)
@@ -185,7 +185,7 @@ func TestBundleIdentityAndPolicyValidation(t *testing.T) {
 	server := doctorServer(t, true, false)
 	var stdout, stderr bytes.Buffer
 	_ = Execute(context.Background(), []string{
-		"doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "-o", "json",
+		"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "-o", "json",
 	}, &stdout, &stderr)
 	var live diagnosticReport
 	if err := json.Unmarshal(stdout.Bytes(), &live); err != nil {
@@ -213,7 +213,7 @@ func TestBundleAndOfflineOutputFailures(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
 	var stderr bytes.Buffer
 	code := Execute(context.Background(), []string{
-		"support-bundle", "prod", "--kubeconfig", statusConfig(t, server.URL), "--output-file", path,
+		"cluster", "support-bundle", "prod", "--kubeconfig", statusConfig(t, server.URL), "--output-file", path,
 	}, failingWriter{}, &stderr)
 	if code != 1 {
 		t.Fatal("bundle result output failure did not fail the command")
@@ -223,7 +223,7 @@ func TestBundleAndOfflineOutputFailures(t *testing.T) {
 	}
 	for _, format := range []string{"text", "json"} {
 		stderr.Reset()
-		code := Execute(context.Background(), []string{"doctor", "--bundle", path, "-o", format}, failingWriter{}, &stderr)
+		code := Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path, "-o", format}, failingWriter{}, &stderr)
 		if code != 1 {
 			t.Fatalf("offline %s output failure returned %d", format, code)
 		}
@@ -252,7 +252,7 @@ func TestCompleteCollectionWithIncompleteRulesStillCreatesSuccessfulBundle(t *te
 	path := filepath.Join(t.TempDir(), "incomplete-rules.tar.gz")
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), []string{
-		"support-bundle", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--output-file", path, "-o", "json",
+		"cluster", "support-bundle", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--output-file", path, "-o", "json",
 	}, &stdout, &stderr)
 	var result bundleResult
 	if json.Unmarshal(stdout.Bytes(), &result) != nil || code != 0 || result.DiagnosticComplete || result.CollectionResult != "completed" {
@@ -260,7 +260,7 @@ func TestCompleteCollectionWithIncompleteRulesStillCreatesSuccessfulBundle(t *te
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if code := Execute(context.Background(), []string{"doctor", "--bundle", path}, &stdout, &stderr); code != 3 {
+	if code := Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path}, &stdout, &stderr); code != 3 {
 		t.Fatalf("offline diagnosis claimed complete rule coverage: %d", code)
 	}
 }
@@ -292,14 +292,14 @@ func TestRestoreTestComparisonInStatusAndBundleReplay(t *testing.T) {
 		}
 	}
 	var status statusReport
-	run(append([]string{"status"}, args...), &status)
+	run(append([]string{"cluster", "status"}, args...), &status)
 	want := status.Observation.Backup.RestoreTest
 	if want == nil || want.Active == nil || !*want.Active || want.LastOutcome != "failed" ||
 		want.SnapshotComparison != "different" || want.FinishedAt == nil {
 		t.Fatalf("status lost the last result: %+v", want)
 	}
 	var live diagnosticReport
-	run(append([]string{"doctor"}, args...), &live)
+	run(append([]string{"cluster", "doctor"}, args...), &live)
 	if !reflect.DeepEqual(live.RestoreTest, want) {
 		t.Fatalf("doctor changed the comparison: %+v", live.RestoreTest)
 	}
@@ -320,14 +320,14 @@ func TestRestoreTestComparisonInStatusAndBundleReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			var replay diagnosticReport
-			run([]string{"doctor", "--bundle", path, "-o", "json"}, &replay)
+			run([]string{"cluster", "doctor", "--bundle", path, "-o", "json"}, &replay)
 			expected := *want
 			expected.SnapshotComparison = diagnose.SnapshotComparison(tc.comparison)
 			if !reflect.DeepEqual(replay.RestoreTest, &expected) || replay.ExitCode != live.ExitCode {
 				t.Fatalf("replayed restore test: %+v, code %d", replay.RestoreTest, replay.ExitCode)
 			}
 			var out, stderr bytes.Buffer
-			Execute(context.Background(), []string{"doctor", "--bundle", path}, &out, &stderr)
+			Execute(context.Background(), []string{"cluster", "doctor", "--bundle", path}, &out, &stderr)
 			if !strings.Contains(out.String(), "Test snapshot vs latest backup") || !strings.Contains(out.String(), tc.comparison) {
 				t.Fatalf("missing text comparison: %s", &out)
 			}

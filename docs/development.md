@@ -26,7 +26,8 @@
 | `make secret-scan` | Scans reachable local Git history with pinned Gitleaks and redacted output |
 | `make check-workflows` | Validates GitHub Actions with pinned actionlint |
 | `make test` | Runs Go tests with the race detector |
-| `make check` | Runs lint, race tests, and the binary build |
+| `make check-terminal` | Builds the CLI and tests a pipe and 80- and 120-column pseudo-terminals with Python 3 |
+| `make check` | Runs lint, race tests, the terminal check, and workflow validation |
 | `make build` | Builds `bin/kubebao` with version and commit metadata |
 | `make vulncheck` | Checks reachable Go and standard-library vulnerabilities |
 | `make licenses` | Regenerates `THIRD_PARTY_LICENSES` for linked dependencies |
@@ -92,13 +93,18 @@ The verifier also checks the source archive's Git commit, entry bounds, required
 and requested signing mode. It selects the compatible Go toolchain already selected by the repository, downloads
 locked dependencies, then rebuilds and exercises the source archive with module proxy access disabled during compilation.
 
+Run `make verify-homebrew` only with a client version that the formula can fetch. Homebrew can strip
+Go environment variables when it starts `brew ruby`. In a private development build, shell settings
+alone cannot prevent a fetch of the unpublished revision. Skip this target unless the Ruby fixture
+itself enforces a file-only `GOPROXY`, a local `GOMODCACHE`, and `GOVCS=*:off` before any Go command.
+Use the [Go checks](#shared-client-development) for ordinary local verification.
+
 `make verify-homebrew` requires installed Homebrew 7 or newer and a compatible Go toolchain. It loads the generated
 formula through Homebrew, runs its dependency-fetch and build methods, and runs its functional test block with a minimal
 assertion harness. The test block checks the generated bash and zsh completions, plugin help through
 `kubectl-kubebao`, and plugin completion through the installed helper. It uses a
 unique temporary tap directory, prefix, logs, and trust configuration; it does not register a tap or install a host
-package. This checks formula behavior with the selected Go toolchain, not Homebrew's dependency-installation or bottle
-workflows. Set `DIST_DIR=payload` on the verification targets to check a downloaded payload.
+package. This checks formula behavior with the selected Go toolchain. It does not test dependency installation or bottles. Set `DIST_DIR=payload` on the verification targets to check a downloaded payload.
 
 ## Continuous integration
 
@@ -128,15 +134,46 @@ Until enabled, those jobs are skipped. A skipped job is not a successful securit
 
 ## Shared client development
 
-Use Go 1.27.5 and the client version pinned in `go.mod`. Coordinated development can use an untracked `go.work` file.
-Final qualification uses `GOWORK=off` and no local replacement. The public client dependency requires no private-module
-credentials. Regenerate notices with `make licenses` after a dependency change.
+Use a standalone build to check which client the CLI uses. Run these commands from the CLI repository
+root with Go 1.27.5. The client version in the download and binary must match `go.mod`. The module
+and `go.mod` checksums must match `go.sum`. Check that the module has no replacement.
 
-Run `make check`, `make vulncheck`, `make check-licenses`, and `make dist` after a client update. Verify archive checksums and
-contents. Synthetic command tests cover discovery/named-read boundaries, doctor selectors and limits, UID/generation
-verification, interruption, timeout, redirects, output failure, process codes, and sensitive-data exclusion. Pure mapping
-tests replay serialized normalized evidence with the same policy and reference time. Operator qualification must record
-its image/CRD identities and exercised capabilities separately.
+```sh
+export GOWORK=off
+go mod download -json github.com/kubebao/openbao-operator-client
+go mod verify
+make check-licenses
+make check
+go version -m ./bin/kubebao
+./bin/kubebao cluster check --help
+./bin/kubebao config check --help
+```
+
+For a dependency update, select a reachable commit, run `go mod tidy` and `make licenses`, and
+[update the Nix vendor hash](nix.md). Run the checks above, `make vulncheck`, `make dist`, and
+`make verify-dist`. Commit the dependency files, notices, vendor hash, and compatibility record together.
+
+### Test a private client
+
+Use a separate copy of the CLI sources, a writable module cache, and a local file proxy. Select the reviewed
+client version and its two Go checksums in the copy. Supply all other modules from a trusted local cache or
+the file proxy. Disable network fallbacks for private versions. Keep the private pin out of the release
+source. See the [Homebrew verification precautions](#build-metadata-and-packaging) before testing a formula.
+
+### Test the command migration
+
+Prefix former lifecycle commands with `cluster`, including `cluster doctor --bundle FILE` and
+`cluster observe --request-file FILE`. Use `--poll-interval` for repeated reads. The earlier
+`config plan` command is now `config adoption compare`. Use `config adoption verify` to check an
+expected mode. For ordinary comparison, use `config check policy/NAME --connection NAME --require match`
+without an inventory. Regenerate shell completions after replacing a development binary.
+
+The command tests use loopback HTTP fixtures. They check discovery, request paths, partial lists, policy
+bindings, replacement, cancellation, timeouts, and output filtering. The post-write fixtures contain
+projected observations of the same applied generation before and after confirmation. The tests move sync
+times into the freshness window. They make no OpenBao requests. Synthetic restart tests cover positive
+partitions, stable revisions, and read-only continuation. Keep installed operator qualification separate
+and record the exact image and custom resource definitions.
 
 ## Rolling-restart runtime qualification
 

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,7 +13,7 @@ import (
 func TestTextOutputIsPlainUnlessColorIsForced(t *testing.T) {
 	t.Parallel()
 	server := doctorServer(t, false, false)
-	args := []string{"doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org"}
+	args := []string{"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org"}
 	for _, tc := range []struct {
 		color  string
 		styled bool
@@ -38,7 +40,7 @@ func TestJSONOutputIgnoresColor(t *testing.T) {
 	server := doctorServer(t, false, false)
 	var stdout, stderr bytes.Buffer
 	args := []string{
-		"doctor",
+		"cluster", "doctor",
 		"prod",
 		"--kubeconfig",
 		statusConfig(t, server.URL),
@@ -58,7 +60,7 @@ func TestReportedResultsAreNotPrintedAsErrors(t *testing.T) {
 	t.Parallel()
 	server := doctorServer(t, false, false)
 	var stdout, stderr bytes.Buffer
-	args := []string{"doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org"}
+	args := []string{"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, server.URL), "--api-group", "openbao.org"}
 	if code := Execute(context.Background(), args, &stdout, &stderr); code != 2 ||
 		strings.Contains(stderr.String(), "Error:") || !strings.Contains(stderr.String(), "kubebao: diagnosis result: findings") {
 		t.Fatalf("findings were reported as an error: exit %d; stderr %q", code, &stderr)
@@ -66,12 +68,12 @@ func TestReportedResultsAreNotPrintedAsErrors(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	missing := statusServer(t, "context-namespace", http.NotFound)
-	if code := Execute(context.Background(), []string{"status", "prod", "--kubeconfig", statusConfig(t, missing.URL)},
+	if code := Execute(context.Background(), []string{"cluster", "status", "prod", "--kubeconfig", statusConfig(t, missing.URL)},
 		&stdout, &stderr); code != 1 ||
 		!strings.Contains(
 			stderr.String(),
 			"Error:",
-		) || !strings.Contains(stdout.String(), "kubebao list -n context-namespace --api-group openbao.org "+
+		) || !strings.Contains(stdout.String(), "kubebao cluster list -n context-namespace --api-group openbao.org "+
 		"--context fixture --kubeconfig") {
 		t.Fatalf("missing target: exit %d; stdout %q; stderr %q", code, &stdout, &stderr)
 	}
@@ -83,13 +85,16 @@ func TestBlockedMaintenanceSuggestsAnExplicitResume(t *testing.T) {
 	server := fixture.serve(t)
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), []string{
-		"maintenance", "enable", "prod", "--wait",
+		"cluster", "maintenance", "enable", "prod", "--wait",
 		"--kubeconfig", statusConfig(t, server.URL), "--api-group", fixture.group,
 	}, &stdout, &stderr)
 	paused, _, _ := fixture.state()
 	text := stdout.String()
 	if code != 3 || !paused || !strings.Contains(text, "Maintenance mode enabled for prod, but not yet applied") ||
-		!strings.Contains(text, "kubebao resume prod -n context-namespace --api-group kubebao.org --context fixture --kubeconfig") ||
+		!strings.Contains(
+			text,
+			"kubebao cluster resume prod -n context-namespace --api-group kubebao.org --context fixture --kubeconfig",
+		) ||
 		!strings.Contains(text, "never resumes implicitly") || !strings.Contains(text, "Observation  blocked · reconciliation is paused") {
 		t.Fatalf("blocked maintenance text: exit %d; stdout %s", code, text)
 	}
@@ -115,7 +120,7 @@ func TestStatusSeparatesAdvisoriesFromIssuesAndNamesConditionGaps(t *testing.T) 
 		_, _ = w.Write([]byte(operatorAdvisoryCluster))
 	})
 	var stdout, stderr bytes.Buffer
-	if code := Execute(context.Background(), []string{"status", "prod", "--kubeconfig", statusConfig(t, server.URL)}, &stdout,
+	if code := Execute(context.Background(), []string{"cluster", "status", "prod", "--kubeconfig", statusConfig(t, server.URL)}, &stdout,
 		&stderr); code != 0 {
 		t.Fatalf("exit %d; stderr %s", code, &stderr)
 	}
@@ -135,9 +140,51 @@ func TestStatusSeparatesAdvisoriesFromIssuesAndNamesConditionGaps(t *testing.T) 
 		}
 	}
 	stdout.Reset()
-	if code := Execute(context.Background(), []string{"status", "prod", "-o", "json", "--kubeconfig", statusConfig(t, server.URL)},
-		&stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), `"severity":"info"`) ||
+	if code := Execute(
+		context.Background(),
+		[]string{"cluster", "status", "prod", "-o", "json", "--kubeconfig", statusConfig(t, server.URL)},
+		&stdout,
+		&stderr,
+	); code != 0 ||
+		!strings.Contains(stdout.String(), `"severity":"info"`) ||
 		!strings.Contains(stdout.String(), `"consecutiveFailures":{"state":"implied","value":0}`) {
 		t.Fatalf("JSON lacks attention severity or the implied failure count: %s", &stdout)
+	}
+}
+
+func TestLiveSuggestionUsesOriginalInvocationAndQuotedKubeconfig(t *testing.T) {
+	t.Parallel()
+	server := statusServer(t, "context-namespace", func(w http.ResponseWriter, _ *http.Request) {
+		writeStatusFixture(w, "context-namespace", "original")
+	})
+	const name = "it's a local kubeconfig"
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	file := filepath.Join(root.Name(), name)
+	raw, err := os.ReadFile(statusConfig(t, server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := strings.ReplaceAll(string(raw), "fixture", "Main 'east' testing")
+	if err := root.WriteFile(name, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, exe := range []string{"kubebao", "kubectl-kubebao"} {
+		var out, errOut bytes.Buffer
+		args := []string{"cluster", "status", "prod", "--kubeconfig", file}
+		code := execute(t.Context(), exe, args, &out, &errOut)
+		want := strings.ReplaceAll(exe, "-", " ") + " cluster doctor prod -n context-namespace --api-group openbao.org " +
+			`--context 'Main '"'"'east'"'"' testing' --kubeconfig '` + filepath.Dir(file) + `/it'"'"'s a local kubeconfig'`
+		if code != 0 || !strings.Contains(out.String(), want) {
+			t.Fatalf("exit %d, want %s in %s, stderr %s", code, want, &out, &errOut)
+		}
+		out.Reset()
+		code = execute(t.Context(), exe, append(args, "-o", "json"), &out, &errOut)
+		if code != 0 || strings.Contains(out.String(), "local kubeconfig") || strings.Contains(out.String(), filepath.Dir(file)) {
+			t.Fatalf("local paths in machine report: exit %d %s", code, &out)
+		}
 	}
 }

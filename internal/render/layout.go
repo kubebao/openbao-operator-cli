@@ -101,3 +101,24 @@ func build(node Node) *tree.Tree {
 	}
 	return t
 }
+
+// Inventory switches to stacked fields when long resource names or UIDs
+// would make table rows wrap across columns. Never shorten an identity.
+func Inventory(headers []string, rows [][]string, indent string, width int) string {
+	tableText := Table(headers, rows, indent)
+	if width <= 0 || Width(tableText) <= width {
+		return tableText
+	}
+	var b strings.Builder
+	fields := make([]Field, len(headers))
+	for i, row := range rows {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		for col, value := range row {
+			fields[col] = Field{Label: headers[col], Value: value}
+		}
+		b.WriteString(Fields(fields, indent))
+	}
+	return b.String()
+}

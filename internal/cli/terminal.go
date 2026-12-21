@@ -12,6 +12,7 @@ import (
 
 // terminal holds presentation settings shared by every command.
 type terminal struct {
+	plugin  bool
 	color   string
 	environ []string
 }
@@ -37,9 +38,14 @@ func (t *terminal) addFlags(root *cobra.Command) {
 		"Use colour in text output: auto, always, or never; auto honours NO_COLOR")
 	_ = root.RegisterFlagCompletionFunc("color", cobra.FixedCompletions([]cobra.Completion{"auto", "always", "never"},
 		cobra.ShellCompDirectiveNoFileComp))
-	root.PersistentPreRunE = func(*cobra.Command, []string) error {
-		_, err := render.ParseColorMode(t.color)
-		return err
+	root.PersistentPreRunE = func(command *cobra.Command, _ []string) error {
+		if _, err := render.ParseColorMode(t.color); err != nil {
+			return err
+		}
+		if output, _ := command.Flags().GetString("output"); output == "json" {
+			t.color = string(render.ColorNever)
+		}
+		return nil
 	}
 }
 

@@ -66,3 +66,52 @@ func TestLocalSelectionIsExcludedFromJSONAndUnsafeCommands(t *testing.T) {
 		t.Fatalf("offline target produced live command: %q", got)
 	}
 }
+
+func TestPluginCommandsRoundTripThroughTheShell(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	//nolint:gosec // This private executable prints arguments instead of calling kubectl.
+	if err := os.WriteFile(
+		filepath.Join(dir, "kubectl"),
+		[]byte("#!/bin/sh\nprintf '%s\\000' \"$KUBECONFIG\" \"$@\"\n"),
+		0o700,
+	); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{"/test/one file", "/test/second'file"}
+	target := evidence.Target{
+		Namespace: "ns", APIGroup: "openbao.org",
+		Selection: &evidence.Selection{Plugin: true, Context: "two ' contexts $(false)", KubeconfigFiles: files},
+	}
+	bundle := "/test/file name ' with spaces.tar.gz"
+	for _, tc := range []struct {
+		command string
+		want    []string
+	}{
+		{ClusterCommand(target, "status", "prod"), []string{
+			strings.Join(files, string(os.PathListSeparator)), "kubebao", "cluster", "status", "prod",
+			"-n", "ns", "--api-group", "openbao.org", "--context", target.Selection.Context,
+		}},
+		{ConfigCommand(target, "check", "policy/app", "default", "--require", "match"), []string{
+			strings.Join(files, string(os.PathListSeparator)), "kubebao", "config", "check", "policy/app", "-n", "ns",
+			"--connection", "default", "--require", "match", "--context", target.Selection.Context,
+		}},
+		{FileCommand(true, "cluster", "doctor", "--bundle", bundle), []string{
+			"unrelated", "kubebao", "cluster", "doctor", "--bundle", bundle,
+		}},
+	} {
+		//nolint:gosec // All arguments and the executable come from this test.
+		process := exec.Command("/bin/sh", "-c", tc.command)
+		process.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "KUBECONFIG=unrelated"}
+		output, err := process.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00"); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("shell changed arguments: got %q want %q", got, tc.want)
+		}
+	}
+	if FileCommand(true, "cluster", "doctor", "--bundle", "a\nb") != "" {
+		t.Fatal("unsafe local filename entered a command")
+	}
+}

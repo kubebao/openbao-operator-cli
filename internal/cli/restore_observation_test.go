@@ -88,14 +88,14 @@ func testRestoreCommandReplay(t *testing.T, group string, scenario restoreComman
 	server := restoreDoctorServer(t, group, scenario)
 	kubeconfig := statusConfig(t, server.URL)
 	live := executeRestoreDoctor(t, []string{
-		"doctor", "prod", "--kubeconfig", kubeconfig, "--api-group", group, "--fail-on", scenario.threshold, "-o", "json",
+		"cluster", "doctor", "prod", "--kubeconfig", kubeconfig, "--api-group", group, "--fail-on", scenario.threshold, "-o", "json",
 	}, scenario.doctorCode)
 	assertRestoreCommandReport(t, live, group, scenario)
 
 	path := filepath.Join(t.TempDir(), "nonempty-restores.tar.gz")
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), []string{
-		"support-bundle", "prod", "--kubeconfig", kubeconfig, "--api-group", group,
+		"cluster", "support-bundle", "prod", "--kubeconfig", kubeconfig, "--api-group", group,
 		"--output-file", path, "-o", "json",
 	}, &stdout, &stderr)
 	var result bundleResult
@@ -115,7 +115,7 @@ func testRestoreCommandReplay(t *testing.T, group string, scenario restoreComman
 	assertRestoreArchiveExcludesCanaries(t, path)
 	server.Close()
 
-	args := []string{"doctor", "--bundle", path, "--fail-on", scenario.threshold, "-o", "json"}
+	args := []string{"cluster", "doctor", "--bundle", path, "--fail-on", scenario.threshold, "-o", "json"}
 	replay := executeRestoreDoctor(t, args, scenario.doctorCode)
 	assertRestoreCommandReport(t, replay, group, scenario)
 	expected := diagnosticResultWithPolicy(stored.Snapshot(), scenario.threshold, stored.Manifest.Policy)

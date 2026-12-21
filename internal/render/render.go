@@ -68,6 +68,14 @@ func NewOutput(destination io.Writer, mode ColorMode, environ []string) *Output 
 			output.writer.Profile = colorprofile.ANSI
 		}
 	case ColorAuto:
+		// colorprofile can retain bold and faint attributes on a monochrome
+		// terminal. A nonempty NO_COLOR requests completely plain output.
+		for _, entry := range environ {
+			if value, ok := strings.CutPrefix(entry, "NO_COLOR="); ok && value != "" {
+				output.writer.Profile = colorprofile.NoTTY
+				break
+			}
+		}
 	}
 	return output
 }

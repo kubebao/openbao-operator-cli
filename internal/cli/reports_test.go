@@ -43,7 +43,7 @@ func TestCompletedBackupPodDoesNotMakeDoctorIncomplete(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Execute(
 		context.Background(),
-		[]string{"doctor", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "-o", "json"},
+		[]string{"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "-o", "json"},
 		&stdout,
 		&stderr,
 	)
@@ -86,7 +86,7 @@ func TestUnconfirmedAssociationDoesNotChangeCompletedReads(t *testing.T) {
 	defer proxy.Close()
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), []string{
-		"doctor", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--fail-on", "none", "-o", "json",
+		"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--fail-on", "none", "-o", "json",
 	}, &stdout, &stderr)
 	var report diagnosticReport
 	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {

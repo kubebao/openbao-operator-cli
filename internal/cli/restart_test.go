@@ -21,6 +21,7 @@ import (
 )
 
 type restartFixture struct {
+	rollout          *rollingPartitionFixture
 	mu               sync.Mutex
 	group            string
 	runtime          string
@@ -113,6 +114,12 @@ func (f *restartFixture) cluster() map[string]any {
 		"conditions": []any{
 			map[string]any{"type": "Available", "status": "True", "reason": "Ready", "observedGeneration": f.generation},
 		},
+	}
+	if f.workload == "generation-lag" && f.marker != "" {
+		status["observedGeneration"] = f.generation - 1
+	}
+	if f.rollout != nil {
+		spec["replicas"], status["readyReplicas"] = 3, 3
 	}
 	if f.blueGreen {
 		spec["upgrade"] = map[string]any{"strategy": "BlueGreen"}
@@ -210,6 +217,10 @@ func (f *restartFixture) workloads(t *testing.T, w http.ResponseWriter, r *http.
 		return
 	}
 	metadata := map[string]any{"resourceVersion": "20"}
+	if f.rollout != nil {
+		f.rollout.respond(t, w, r, f)
+		return
+	}
 	if strings.Contains(r.URL.Path, "statefulsets") {
 		if f.workload == "partial" {
 			metadata["continue"] = "tail"
@@ -303,7 +314,7 @@ func TestRestartSubmissionIsGuardedAndScoped(t *testing.T) {
 				if runtime == "object" {
 					f.marker = "earlier"
 				}
-				code, report := executeRestart(t, f, "restart", "prod")
+				code, report := executeRestart(t, f, "cluster", "restart", "prod")
 				if code != 0 || report.Submission == nil || report.Submission.Outcome != operations.OutcomeAccepted ||
 					report.Assessment != nil || report.Target.APIGroup != group || report.Target.UID != "cluster" ||
 					f.patches.Load() != 1 || f.workloadRequests.Load() != 0 || report.Plan == nil {
@@ -317,7 +328,7 @@ func TestRestartSubmissionIsGuardedAndScoped(t *testing.T) {
 func TestRestartDryRunAndRejectionNeverWaitOrRetry(t *testing.T) {
 	t.Parallel()
 	f := &restartFixture{}
-	code, report := executeRestart(t, f, "restart", "prod", "--dry-run")
+	code, report := executeRestart(t, f, "cluster", "restart", "prod", "--dry-run")
 	marker, generation := f.state()
 	if code != 0 || report.Submission == nil || report.Submission.Outcome != operations.OutcomeDryRunAccepted || marker != "" ||
 		generation != 1 || f.workloadRequests.Load() != 0 {
@@ -325,7 +336,7 @@ func TestRestartDryRunAndRejectionNeverWaitOrRetry(t *testing.T) {
 	}
 	for _, status := range []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity} {
 		f := &restartFixture{status: status}
-		code, report := executeRestart(t, f, "restart", "prod", "--wait")
+		code, report := executeRestart(t, f, "cluster", "restart", "prod", "--wait")
 		if code != 1 || report.Submission == nil || report.Assessment != nil || f.patches.Load() != 1 || f.workloadRequests.Load() != 0 {
 			t.Fatalf("restart rejection retried or waited: code=%d report=%+v", code, report)
 		}
@@ -336,7 +347,7 @@ func TestRestartWaitRetainsUnknownSubmission(t *testing.T) {
 	t.Parallel()
 	for _, unknown := range []bool{false, true} {
 		f := &restartFixture{unknown: unknown}
-		code, report := executeRestart(t, f, "restart", "prod", "--wait")
+		code, report := executeRestart(t, f, "cluster", "restart", "prod", "--wait")
 		want := operations.OutcomeAccepted
 		if unknown {
 			want = operations.OutcomeUnknown
@@ -349,7 +360,7 @@ func TestRestartWaitRetainsUnknownSubmission(t *testing.T) {
 		}
 	}
 	f := &restartFixture{unknown: true}
-	code, report := executeRestart(t, f, "restart", "prod")
+	code, report := executeRestart(t, f, "cluster", "restart", "prod")
 	if code != 3 || report.ResultCode != "unknown" || report.Assessment != nil || f.patches.Load() != 1 {
 		t.Fatal("unknown restart without wait was treated as confirmed or retried")
 	}
@@ -359,12 +370,25 @@ func TestRestartWaitCannotConfirmIncompleteRollouts(t *testing.T) {
 	t.Parallel()
 	for _, workload := range []string{"denied", "partial", "wrong-marker", "wrong-revision", "not-ready", "on-delete"} {
 		t.Run(workload, func(t *testing.T) {
+			t.Parallel()
 			f := &restartFixture{workload: workload}
 			started := time.Now()
-			code, report := executeRestart(t, f, "restart", "prod", "--wait", "--wait-timeout", "80ms", "--poll-interval", "100ms")
+			code, report := executeRestart(
+				t,
+				f,
+				"cluster",
+				"restart",
+				"prod",
+				"--wait",
+				"--wait-timeout",
+				"1s",
+				"--poll-interval",
+				"5s",
+			)
 			if code != 3 || report.Assessment == nil || report.Assessment.State == operations.AssessmentObserved ||
-				report.Submission.Outcome != operations.OutcomeAccepted || f.patches.Load() != 1 || time.Since(started) > 3*time.Second {
-				t.Fatalf("incomplete rollout became observed: code=%d report=%+v", code, report)
+				report.Submission == nil || report.Submission.Outcome != operations.OutcomeAccepted || f.patches.Load() != 1 ||
+				time.Since(started) > 3*time.Second {
+				t.Fatalf("expected one accepted submission and an unconfirmed rollout: code=%d report=%+v", code, report)
 			}
 		})
 	}
@@ -373,7 +397,7 @@ func TestRestartWaitCannotConfirmIncompleteRollouts(t *testing.T) {
 func TestRestartRejectsKnownBlockedClustersBeforeSubmission(t *testing.T) {
 	t.Parallel()
 	for _, f := range []*restartFixture{{paused: true}, {blueGreen: true}} {
-		code, report := executeRestart(t, f, "restart", "prod", "--wait")
+		code, report := executeRestart(t, f, "cluster", "restart", "prod", "--wait")
 		if code != 3 || report.Submission != nil || f.patches.Load() != 0 || f.workloadRequests.Load() != 0 {
 			t.Fatalf("known blocked target received restart: code=%d report=%+v", code, report)
 		}
@@ -383,7 +407,7 @@ func TestRestartRejectsKnownBlockedClustersBeforeSubmission(t *testing.T) {
 func TestRestartPreservesMaintenanceWithoutTreatingItAsPause(t *testing.T) {
 	t.Parallel()
 	f := &restartFixture{maintenance: true}
-	code, report := executeRestart(t, f, "restart", "prod", "--wait")
+	code, report := executeRestart(t, f, "cluster", "restart", "prod", "--wait")
 	if code != 0 || report.Assessment == nil || report.Assessment.State != operations.AssessmentObserved ||
 		!f.maintenance || f.patches.Load() != 1 {
 		t.Fatalf("maintenance changed or blocked an otherwise supported restart: code=%d report=%+v", code, report)
@@ -393,7 +417,7 @@ func TestRestartPreservesMaintenanceWithoutTreatingItAsPause(t *testing.T) {
 func TestRestartWaitStopsOnTargetReplacement(t *testing.T) {
 	t.Parallel()
 	f := &restartFixture{replacement: true}
-	code, report := executeRestart(t, f, "restart", "prod", "--wait")
+	code, report := executeRestart(t, f, "cluster", "restart", "prod", "--wait")
 	if code != 3 || report.ResultCode != "resource_replaced" || report.Submission.Outcome != operations.OutcomeUnknown ||
 		f.patches.Load() != 1 || f.workloadRequests.Load() != 0 {
 		t.Fatalf("restart switched to a replacement: code=%d report=%+v", code, report)
@@ -414,7 +438,7 @@ func TestRestartCancellationCannotSubmitOrRetry(t *testing.T) {
 		server := f.serve(t)
 		var stdout, stderr bytes.Buffer
 		code := Execute(ctx, []string{
-			"restart", "prod", "--wait", "--kubeconfig", statusConfig(t, server.URL),
+			"cluster", "restart", "prod", "--wait", "--kubeconfig", statusConfig(t, server.URL),
 			"--api-group", f.group, "-o", "json",
 		}, &stdout, &stderr)
 		wantPatches := int32(0)
@@ -430,7 +454,7 @@ func TestRestartCancellationCannotSubmitOrRetry(t *testing.T) {
 func TestRestartFlagsFailBeforeCredentialLoading(t *testing.T) {
 	t.Parallel()
 	for _, extra := range [][]string{{"--dry-run", "--wait"}, {"--poll-interval", "1ms"}, {"--wait-timeout", "0s"}, {"-o", "yaml"}} {
-		args := append([]string{"restart", "prod", "--kubeconfig", "/does/not/exist"}, extra...)
+		args := append([]string{"cluster", "restart", "prod", "--kubeconfig", "/does/not/exist"}, extra...)
 		var stdout, stderr bytes.Buffer
 		if code := Execute(context.Background(), args, &stdout, &stderr); code != 1 || stdout.Len() != 0 ||
 			strings.Contains(stderr.String(), "cannot load kubeconfig") {
@@ -443,7 +467,7 @@ func TestRestartTextAndOutputFailurePreserveSubmission(t *testing.T) {
 	t.Parallel()
 	f := &restartFixture{}
 	server := f.serve(t)
-	args := []string{"restart", "prod", "--dry-run", "--kubeconfig", statusConfig(t, server.URL), "--api-group", f.group}
+	args := []string{"cluster", "restart", "prod", "--dry-run", "--kubeconfig", statusConfig(t, server.URL), "--api-group", f.group}
 	var stdout, stderr bytes.Buffer
 	if code := Execute(context.Background(), args, &stdout, &stderr); code != 0 ||
 		!strings.Contains(stdout.String(), "Dry run: the API server would accept spec.runtime.restartAt = ") ||
@@ -463,7 +487,7 @@ func TestRestartTextSeparatesConfiguredMarkerAndWorkloadConvergence(t *testing.T
 		server := f.serve(t)
 		var stdout, stderr bytes.Buffer
 		code := Execute(context.Background(), []string{
-			"restart", "prod", "--wait", "--wait-timeout", "80ms", "--poll-interval", "100ms",
+			"cluster", "restart", "prod", "--wait", "--wait-timeout", "1s", "--poll-interval", "5s",
 			"--kubeconfig", statusConfig(t, server.URL), "--api-group", f.group,
 		}, &stdout, &stderr)
 		wantCode, convergence := 0, "yes"
