@@ -126,7 +126,7 @@ func TestStatusSeparatesAdvisoriesFromIssuesAndNamesConditionGaps(t *testing.T) 
 	}
 	text := stdout.String()
 	for _, want := range []string{
-		"? No issues reported, but some checks lack evidence",
+		"? Status incomplete · some checks lack evidence",
 		"• The operator cannot verify that the Kubernetes API server encrypts Secrets at rest in etcd.",
 		"? Operator conditions: UserAccessBootstrap is Unknown  KBAO-CONDITION-001",
 	} {

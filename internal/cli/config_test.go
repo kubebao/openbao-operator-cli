@@ -47,6 +47,9 @@ func loadConfigFixture(t *testing.T, name string) configFixture {
 	f.Policy["spec"].(map[string]any)["hcl"] = "PRIVATE_CANARY"
 	f.Connection["spec"].(map[string]any)["auth"] = map[string]any{"role": "PRIVATE_CANARY"}
 	f.Connection["spec"].(map[string]any)["address"] = "https://PRIVATE_CANARY"
+	if sample == "enforce" || sample == "paused" || sample == "observe" || sample == "different" {
+		decisionFixture(f.Policy, f.Connection)
+	}
 	return f
 }
 
@@ -178,7 +181,9 @@ func TestConfigAssessmentCommands(t *testing.T) {
 
 func checkConfigOutput(t *testing.T, output, endpoint string) {
 	t.Helper()
-	for _, private := range []string{"PRIVATE_CANARY", "Logged in to OpenBao", "OpenBao matches the spec", endpoint} {
+	for _, private := range []string{
+		"PRIVATE_CANARY", "Logged in to OpenBao", "OpenBao matches the spec", "inputDigest", strings.Repeat("a", 64), endpoint,
+	} {
 		if strings.Contains(output, private) {
 			t.Fatal("unapproved content in command output")
 		}
@@ -226,8 +231,8 @@ func TestConfigText(t *testing.T) {
 		code int
 		want []string
 	}{
-		{"compare", 0, []string{"matches OpenBao", "platform/app-read", "Observe", "None", "sys/policies/acl/app-read"}},
-		{"drift", 2, []string{"Enforcement would write", "Update", "Differing fields", "policy"}},
+		{"compare", 0, []string{"matches at last reported sync", "platform/app-read", "Observe", "None", "sys/policies/acl/app-read"}},
+		{"drift", 2, []string{"Observe does not correct drift", "Update", "Differing fields", "policy"}},
 		{"pending input", 3, []string{"Unverified fields", "password"}},
 		{"export failure", 3, []string{"Incomplete assessment", "failed reads 1"}},
 	} {

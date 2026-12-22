@@ -4,11 +4,15 @@
 read-only collector and permissions as [doctor](doctor.md). It does not pause the cluster, enable maintenance, upload
 data, read Secrets, or contact OpenBao or cloud APIs.
 
+Confirm the selected context, namespace and cluster first. Choose a new file in a restricted directory.
+
 ```sh
-kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz
-kubebao cluster support-bundle prod -n security --max-backup-age 48h --output-file prod-support.tar.gz --overwrite
-kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz --output json
+kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz -o json
 ```
+
+Review the [collection result](#results) and the captured identity before sharing the file. To diagnose
+the same evidence without access to the cluster, use [offline diagnosis](#offline-diagnosis). Preserve the
+original archive and record how you obtained it. A format check alone cannot authenticate its source.
 
 The output directory must exist. The command refuses to replace an existing output file unless `--overwrite` is set.
 It finalizes a mode `0600` temporary archive in that directory, then publishes it atomically. The temporary file is
@@ -119,6 +123,5 @@ Synthetic command and archive tests cover replay, privacy exclusions, partial an
 interrupted collection, file publication, output failures, and hostile inputs. They do not qualify additional operator
 versions, resource types, lifecycle actions, or nonempty restore correlation against a live operator.
 
-The [read-only restore runtime test](doctor.md#read-only-restore-qualification) checks a caller-provisioned nonempty
-restore and its bundle replay. See [restore observation](compatibility.md#restore-observation)
-for the qualified baselines and limits.
+See [read-only restore qualification](doctor.md#read-only-restore-qualification) for the scope of restore
+observations and [compatibility](compatibility.md#restore-observation) for the tested baselines.

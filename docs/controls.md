@@ -1,22 +1,41 @@
-# Set cluster controls
+# Plan and observe cluster controls
 
-Pause, maintenance, and restart change separate operator configuration fields. Each command reads one named
-`OpenBaoCluster`, then submits one JSON Patch guarded by its UID, resource version, and generation.
+Pause, resume, maintenance and restart can change an `OpenBaoCluster`. A pause affects lifecycle reconciliation.
+It does not stop OpenBao or suspend policy enforcement. To investigate a cluster without making a change,
+use [status](status.md) or [doctor](doctor.md).
 
-```sh
-kubebao cluster pause prod -n security
-kubebao cluster resume prod -n security --wait
-kubebao cluster maintenance enable prod -n security --wait
-kubebao cluster maintenance disable prod -n security --dry-run --output json
-kubebao cluster restart prod -n security --dry-run
-kubebao cluster restart prod -n security --wait --wait-timeout 5m
-```
+If you already have a saved request, [continue observation](#continue-observation). Do not submit a new
+request to resume a wait.
+
+## Review a change
+
+1. Confirm the intended cluster, context, namespace, API group and UID. Check [permissions](#output-and-permissions)
+   and the [operator baseline](compatibility.md#operator-capabilities). For example, inspect the native API.
+
+   ```sh
+   kubebao cluster status prod -n security --context production --api-group kubebao.org -v
+   ```
+
+2. Review the impact with the cluster owner. Use a server dry run to check a proposed change.
+   This example requests a dry run for a rolling restart.
+
+   ```sh
+   kubebao cluster restart prod -n security --context production --api-group kubebao.org --dry-run -o json
+   ```
+
+   Look for `dry_run_accepted`. Stop on a restriction or rejection. A dry run neither reserves the target
+   nor saves a request. The live command reads the cluster again.
 
 The commands accept the [status connection options](status.md). Select `--api-group kubebao.org` or
 `--api-group openbao.org` when both APIs are served. Selection remains bound to that group and UID through submission
 and observation. A migrated object with a different UID or API group is a different target.
 
 ## Submission
+
+After approval, select a single operation. `cluster pause`, `cluster resume`, `cluster maintenance enable`,
+`cluster maintenance disable` and `cluster restart` each target one named cluster. See the
+[command reference](commands.md) for flags. The CLI guards the JSON Patch with the selected UID, resource
+version and generation. Include a new `--request-file` path to retain the plan before submission.
 
 `pause` sets only `spec.paused=true`; `resume` sets it to `false`. Maintenance enable and disable set only
 `spec.maintenance.enabled`. An absent maintenance object is created with that field. Other configuration, maintenance
@@ -69,7 +88,7 @@ With `--wait`, the CLI keeps reading until the deadline. A zero or absent partit
 ownership, revision, population, and readiness checks above.
 
 If the partition stays positive, inspect the operator and StatefulSet rollout. Use
-`kubebao cluster observe --request-file restart.json --wait` to continue a saved request. Leave the partition
+`kubebao cluster observe --request-file prod-restart.json --wait` to continue a saved request. Leave the partition
 under operator control. Do not submit a second restart to continue verification. A timeout ends observation with
 exit 3. An unsupported StatefulSet strategy such as `OnDelete` blocks verification. Missing or invalid evidence
 cannot establish convergence.
@@ -110,7 +129,11 @@ A maintenance change can be accepted while reconciliation is paused. The command
 both controls, enable and verify maintenance before pausing. Resume and disable maintenance are separate actions.
 Workload reads are skipped when pause evidence already prevents propagation assessment.
 
-## Continue observation
+## Save a restart request
+
+The following example **submits a real restart**. Run it once, only after approval. Replace `./config`
+with the original trusted kubeconfig file and confirm the target. For a restart already in progress, skip
+to [continue observation](#continue-observation).
 
 Add `--request-file FILE` to a control command to save its original plan before submission. The command creates a
 mode-0600 file and refuses to overwrite any destination. If saving fails, it submits nothing. The file contains the
@@ -121,8 +144,17 @@ API request was sent or accepted. Treat the file as local operational metadata.
 ```sh
 kubebao cluster restart prod -n security --kubeconfig ./config --context production \
   --api-group kubebao.org --request-file prod-restart.json --wait --wait-timeout 5m
+```
 
-# After a timeout, interruption, or unknown submission outcome:
+Check the submission outcome and the observed rollout separately.
+If the wait ends early, keep the request file.
+
+## Continue observation
+
+After an interruption, timeout or unknown submission outcome, select the original kubeconfig and context.
+Use the saved request file with the same cluster endpoint. This command makes read-only requests.
+
+```sh
 kubebao cluster observe --request-file prod-restart.json --kubeconfig ./config --context production --wait
 ```
 

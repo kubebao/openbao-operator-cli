@@ -120,7 +120,8 @@ func TestListDeniedIsIncompleteWithoutProviderText(t *testing.T) {
 	server := listServer(t, true)
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), []string{"cluster", "list", "--kubeconfig", statusConfig(t, server.URL)}, &stdout, &stderr)
-	if code != 3 || !strings.Contains(stdout.String(), "permission denied") || strings.Contains(stdout.String()+stderr.String(), "CANARY") {
+	if code != 3 || !strings.Contains(stdout.String(), "permission denied") || !strings.Contains(stdout.String(), "-n NAME") ||
+		strings.Contains(stdout.String()+stderr.String(), "CANARY") {
 		t.Fatalf("denied list: exit %d; stdout %s; stderr %s", code, &stdout, &stderr)
 	}
 }
@@ -172,7 +173,7 @@ func TestFlagCompletionAndUnreachableClusters(t *testing.T) {
 		{[]string{"__complete", "cluster", "list", "--color", ""}, "auto|always|never|:4"},
 		{[]string{"__complete", "cluster", "pause", "--kubeconfig", config, ""}, ":4"},
 		{[]string{"__complete", "cluster", "check", "--require", ""}, "available|latest-backup-tested|:4"},
-		{[]string{"__complete", "config", "check", "--require", ""}, "match|:4"},
+		{[]string{"__complete", "config", "check", "--require", ""}, "match|established|:4"},
 		{[]string{"__complete", "config", "status", ""}, "policy/|connection/|:6"},
 		{[]string{"__complete", "config", "check", ""}, "policy/|:6"},
 		{[]string{"__complete", "config", "doctor", "--fail-on", ""}, "info|warning|error|none|:4"},

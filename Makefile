@@ -29,7 +29,17 @@ lint-fix:
 test:
 	go test -race ./...
 
-check: lint test check-terminal check-workflows
+check: lint test check-terminal check-workflows check-reference
+
+.PHONY: generate-reference check-reference
+REFERENCE = go test ./internal/cli -run '^TestCommandReference$$' -count=1 -args -reference-output
+
+generate-reference:
+	$(REFERENCE) "$(CURDIR)/docs/commands.md"
+
+check-reference:
+	@scratch=$$(mktemp) && trap 'rm -f "$$scratch"' EXIT && \
+		$(REFERENCE) "$$scratch" && diff -u docs/commands.md "$$scratch"
 
 check-terminal: build
 	python3 scripts/check_terminal.py bin/kubebao

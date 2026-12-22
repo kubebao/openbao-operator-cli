@@ -18,6 +18,10 @@
 
 ## Commands
 
+After changing a command, flag or default, run `make generate-reference` and review `docs/commands.md`.
+The generator walks the standalone and plugin command trees and compares their syntax. `make check-reference`
+regenerates the page in a temporary file and fails on a difference. `make check` includes this test.
+
 | Command | Result |
 | --- | --- |
 | `make install` | Downloads Go module dependencies |
@@ -198,3 +202,38 @@ The harness rejects non-Kind context names, missing fixture identifiers, or a mi
 Its mutation opt-in is separate from ordinary `make check`. Use a separate fixture for each intended topology and
 record the operator source, image, CRD, Kubernetes, client, and CLI identities with the results. The UID replacement
 check belongs to this harness; command assessment reports current rollout convergence without attributing causality.
+
+## Read-only restore qualification
+
+`TestOperatorRestoreDoctorAndBundleReplay` observes a caller-provisioned restore through live diagnosis, support-bundle
+collection, and repeated offline diagnosis. It creates no Kubernetes resources. Run it after the fixture reaches a stable
+reported phase. Ordinary `make check` skips this test; a skipped test adds no operator qualification.
+
+Set these environment variables with the prefix `KUBEBAO_TEST_RESTORE_`:
+
+| Suffix | Required value |
+| --- | --- |
+| `KUBECONFIG` | Dedicated kubeconfig path |
+| `CONTEXT` | Context in that kubeconfig |
+| `API_GROUP` | `kubebao.org` or `openbao.org` |
+| `NAMESPACE` | Namespace containing the cluster and restore request |
+| `CLUSTER`, `TARGET_UID` | Cluster name and expected current UID |
+| `REQUEST`, `REQUEST_UID` | Restore request name and UID |
+| `PHASE` | Expected reported restore phase |
+| `CANDIDATE_COUNT` | Exact count of all restore requests in the namespace, from 1 to 1,000 |
+| `COVERAGE` | Expected restore-rule state: `evaluated` or `insufficient_evidence` |
+| `MISSING_REASON` | Required when coverage is insufficient; for example, `association_unconfirmed` |
+| `FINDING_SEVERITY` | Expected finding for that request: `none`, `info`, or `error` |
+| `EXIT_CODE` | Expected diagnosis exit code with `--fail-on none`: `0` or `3` |
+
+Run the test with workspace resolution disabled:
+
+```sh
+GOWORK=off go test -count=1 -timeout=3m -v ./internal/cli \
+  -run '^TestOperatorRestoreDoctorAndBundleReplay$'
+```
+
+The test verifies the declared target UID, request UID, phase, UID association, and final target verification. It retains
+every admitted restore candidate, including requests without confirmed associations. Older unconfirmed requests can
+therefore keep coverage insufficient. The test checks the declared coverage and exit code without changing the CLI's
+historical-restore policy. Offline diagnosis uses the bundle's captured policy and reference time.

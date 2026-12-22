@@ -1,14 +1,21 @@
 # Observe one OpenBao cluster
 
-`kubebao cluster status NAME` reads the named `OpenBaoCluster` and its API discovery endpoint. It reports approved public fields
-without contacting OpenBao or changing cluster state.
+Use the optional CLI to inspect an existing lifecycle cluster. You do not need the configuration
+operator. Confirm the current context and [read permissions](#permissions). The examples use cluster
+`prod` in namespace `security`. Replace these names and the context with your selection.
 
-```sh
-kubebao cluster status prod -n security
-kubebao cluster status prod --context production --verbose
-kubebao cluster status prod --output json
-kubebao cluster status prod --watch --poll-interval 2s
-```
+1. Read the cluster without changing it. The standalone and plugin commands below are equivalent.
+
+   ```sh
+   kubebao cluster status prod -n security --context production
+   kubectl kubebao cluster status prod -n security --context production
+   ```
+
+2. Confirm the context and cluster identity before interpreting the latest status. Add `-v` for generation
+   details or `--watch` to poll. Use [doctor](doctor.md) for workload evidence.
+3. [Check a requirement](#check-a-requirement) before using a result in automation. Availability can be
+   current while a restart is still in progress. To check a specific restart,
+   [observe its saved request](controls.md#continue-observation).
 
 Kubeconfig loading, context and namespace selection, credential plugins, rendering, and process results belong to the
 CLI. The shared client owns projections, bounded reads, generation acknowledgement, and diagnostic interpretation.
@@ -110,8 +117,10 @@ kubeconfig failures produce no status report. Version output has a separate JSON
 
 `kubebao cluster list` lists OpenBaoClusters in the selected namespace. `--all-namespaces` (`-A`) lists every namespace. The
 command uses the same API selection as status, then one bounded LIST of at most 1,000 clusters in 16 pages. Each listed
-cluster is projected and evaluated with the same status rules, so the ATTENTION column matches the verdict of
-`kubebao cluster status`. Info findings, such as the etcd encryption advisory, appear as notes and do not count as issues. Rows are sorted by namespace and name. The command reads no Pods, StatefulSets, or restores.
+cluster uses the same rules as `kubebao cluster status`. The `ATTENTION` column shows issues and evidence gaps.
+A dash means neither was reported. Use status or JSON for informational findings such as the etcd encryption
+advisory. Rows are sorted by namespace and name. The suggested command selects the first row with an issue
+or evidence gap, if any. The command reads no Pods, StatefulSets, or restores.
 
 `LAST BACKUP` shows the age of the last reported backup at collection time. It shows `unknown` for a
 missing, invalid, or future timestamp. Use `-v` for UIDs and collection steps. Narrow terminals combine

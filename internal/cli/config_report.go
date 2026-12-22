@@ -14,7 +14,7 @@ import (
 func writeConfig(out *render.Output, output string, report configReport, verbose bool) error {
 	var err error
 	if output == "json" {
-		err = writeJSON(out.Unstyled(), report)
+		err = writeJSON(out.Unstyled(), report.v1())
 	} else {
 		_, err = out.WriteString(configText(report, verbose, out.Width()))
 	}
@@ -22,7 +22,7 @@ func writeConfig(out *render.Output, output string, report configReport, verbose
 		return err
 	}
 	if report.ExitCode != 0 {
-		return commandResult{code: report.ExitCode, message: "config result: " + report.Reason}
+		return commandResult{code: report.ExitCode, message: "config result: " + displayReason(report.Reason)}
 	}
 	return nil
 }
@@ -30,21 +30,23 @@ func writeConfig(out *render.Output, output string, report configReport, verbose
 func configText(report configReport, verbose bool, width int) string {
 	title := render.Status(render.Unknown, "Incomplete assessment")
 	switch diagnose.ConfigState(report.ResultCode) {
+	case "not_found":
+		title = report.headline()
 	case diagnose.ConfigMatching:
-		title = render.Status(render.Good, "Applied policy matches OpenBao")
+		title = render.Status(render.Good, "Policy matches at last reported sync")
 	case diagnose.ConfigChanges:
-		title = render.Status(
-			render.Warn,
-			"Enforcement would write the policy",
-		) + "\n" + render.Wrap(
-			policyDifference(report.Comparison),
-			width,
-			"  ",
-		)
+		title = render.Status(render.Warn, "Policy difference")
 	case diagnose.ConfigBlocked:
 		title = render.Status(render.Bad, "Adoption blocked")
 	case diagnose.ConfigUnverified:
 		title = render.Status(render.Warn, "Unverified inputs")
+	}
+	if kind, failed := report.failure(); failed != nil {
+		title = render.Status(render.Bad, kind+" blocked · "+readiness(*failed))
+	}
+	title = report.decision(title, width)
+	if report.ResultCode == string(diagnose.ConfigChanges) {
+		title += "\n" + render.Wrap(policyDifference(report.Comparison), width, "  ")
 	}
 	fields := []render.Field{}
 	add := func(label, value string) { fields = append(fields, render.Field{Label: label, Value: value}) }
@@ -69,11 +71,20 @@ func configText(report configReport, verbose bool, width int) string {
 	if report.ExpectedMode != "" {
 		add("Expected mode", string(report.ExpectedMode))
 	}
+	if p := report.Policy; p != nil {
+		add("Mode", modeLabel(p.configStatus))
+		fields = append(fields, report.guardFields(verbose)...)
+		fields = append(fields, historyFields(report.configFacts)...)
+		if p.Problem != nil {
+			add("Operator problem", problemLabel(p.Problem))
+		}
+	}
+	if c := report.Connection; c != nil && c.Problem != nil {
+		add("Connection problem", problemLabel(c.Problem))
+	}
 	if c := report.Comparison; c != nil {
 		add("Reported mode", string(c.EffectiveDriftPolicy))
-		if report.ExitCode != 3 {
-			add("Action under Enforce", string(c.Action))
-		}
+		add("Reported action", string(c.Action))
 		if len(c.DifferingFields) > 0 {
 			add("Differing fields", strings.Join(c.DifferingFields, ", "))
 		}
@@ -81,15 +92,13 @@ func configText(report configReport, verbose bool, width int) string {
 			add("Unverified fields", strings.Join(c.UnverifiedFields, ", "))
 		}
 	}
-	if report.Policy != nil && report.Policy.LastSyncTime != nil {
-		add("Policy sync", report.Policy.LastSyncTime.Format(time.RFC3339))
-	}
 	if report.Connection != nil && report.Connection.LastSyncTime != nil {
 		add("Connection sync", report.Connection.LastSyncTime.Format(time.RFC3339))
 	}
+	fields = append(fields, historyFields(report.configFacts)...)
 	heading := ""
 	if report.Target.Selection != nil {
-		heading = render.TargetHeading("OpenBaoPolicy", report.Target.Target) + "\n"
+		heading = configHeading(report.Target, "namespace "+report.Target.Namespace, width) + "\n"
 	}
 	if verbose {
 		fields = append(fields, configIdentityFields(report.configFacts)...)
@@ -103,10 +112,11 @@ func configText(report configReport, verbose bool, width int) string {
 			"  ",
 		) + "\n"
 	case report.Target.Selection != nil && report.ExitCode != 0:
-		next = configNext(report.Target, report.configFacts, report.Command, false)
+		next = report.next(width)
 	}
 	scope := "Kubernetes observations only. Git edits, other writers and application access are outside this check."
-	return heading + title + "\n" + render.Fields(fields, "  ") + render.CollectionTable(report.Collection, verbose, "  ") +
+	return heading + title + "\n" + report.guardSummary(width) + render.FitFields(fields, "  ", width) +
+		render.CollectionInventory(report.Collection, verbose, "  ", width) +
 		"\n" + next + render.Faint(render.Wrap(scope, width, "  ")) + "\n"
 }
 

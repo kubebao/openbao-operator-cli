@@ -26,9 +26,9 @@ func newConfigCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 	config := commandGroup("config", "Inspect namespaced OpenBao policies and connections (read-only)")
 	config.Long = "Read OpenBaoPolicy and OpenBaoConnection reports from config.kubebao.org/v1alpha1.\n" +
 		"Use Git to change the applied configuration. No lifecycle API or direct OpenBao access is required."
-	config.Example = "  kubebao config list policies -n payments\n" +
-		"  kubebao config status policy/payments-read -n payments\n" +
-		"  kubebao config check policy/payments-read --connection default -n payments --require match"
+	config.Example = "  kubebao config list policies -n platform-config\n" +
+		"  kubebao config status policy/payments-read -n platform-config\n" +
+		"  kubebao config check policy/payments-read --connection default -n platform-config --require match"
 	adoption := commandGroup("adoption", "Compare a selected policy export or verify a GitOps handoff")
 	adoption.AddCommand(newConfigAssessment(info, term, false), newConfigAssessment(info, term, true))
 	config.AddCommand(newConfigList(info, term), newConfigRead(info, term, false), newConfigRead(info, term, true),
@@ -42,11 +42,11 @@ func newConfigAssessment(info buildinfo.Info, term *terminal, verify bool) *cobr
 	options := diagnose.ConfigOptions{MaxAge: defaultMaxAge}
 	var verbose bool
 	command := &cobra.Command{
-		Use: "compare --inventory FILE", Short: "Show the predicted action for one applied OpenBaoPolicy",
+		Use: "compare --inventory FILE", Short: "Inspect the reported comparison for one applied OpenBaoPolicy",
 		Long: "Read one OpenBaoPolicy and its namespaced OpenBaoConnection through config.kubebao.org/v1alpha1.\n" +
-			"The operator compares the applied policy with OpenBao. This command cannot preview unapplied Git edits,\n" +
+			"Enforce requires verified establishment. A comparison cannot authorize a write, preview Git edits,\n" +
 			"confirm writer retirement or test application access.",
-		Example: "  kubebao config adoption compare --inventory selected/inventory.json -n platform",
+		Example: "  kubebao config adoption compare --inventory app-read-export/inventory.json -n platform-config",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			if output != "text" && output != "json" {
@@ -71,7 +71,7 @@ func newConfigAssessment(info buildinfo.Info, term *terminal, verify bool) *cobr
 	if verify {
 		command.Use = "verify --inventory FILE --mode Observe|Enforce"
 		command.Short = "Verify a matching policy in the requested effective mode"
-		command.Example = "  kubebao config adoption verify --inventory selected/inventory.json -n platform --mode Enforce"
+		command.Example = "  kubebao config adoption verify --inventory app-read-export/inventory.json -n platform-config --mode Enforce"
 		flags.StringVar(&mode, "mode", "", "Required effective drift policy: Observe or Enforce")
 		_ = command.RegisterFlagCompletionFunc("mode", cobra.FixedCompletions([]cobra.Completion{"Observe", "Enforce"},
 			cobra.ShellCompDirectiveNoFileComp))

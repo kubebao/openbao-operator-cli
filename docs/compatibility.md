@@ -2,22 +2,22 @@
 
 ## Kubernetes
 
-`kubebao` supports Kubernetes 1.34 and later. Pod readiness evaluation needs the kubelet to report `observedGeneration`
-on Pod conditions. If a Pod condition omits it, Pod readiness coverage remains incomplete; the CLI never infers the
-generation from omission.
+The CLI targets Kubernetes 1.34 and later. Check the operator’s minimum separately. For a guarded
+configuration installation, use Kubernetes 1.35 or later and verify the controller and schema together.
+Pod readiness evaluation needs the kubelet to report `observedGeneration` on Pod conditions.
+If a Pod condition omits it, readiness coverage remains incomplete.
 
 ## Shared client
 
-The CLI pins shared client version `v0.2.1-0.20261221223005-6f69bf2cb155`, commit
-`6f69bf2cb1552b08cbfb53a0523bb00ec34f31ef`, in `go.mod`. The client defines the typed evidence model,
+The CLI pins shared client version `v0.2.1-0.20261222172123-3812c12a5d5f`, commit
+`3812c12a5d5f7715a7249a8192186d4e2409303c`, in `go.mod`. The client defines the typed evidence model,
 API projections, guarded control plans, and diagnostic rules. Evidence and diagnostic policies have no
 separate version numbers. The CLI keeps command JSON at `schemaVersion: "v1"` through presentation
 mappings. Support bundles use one format marker.
 
-Release builds require the exact published client in `go.mod` with `GOWORK=off` and no local replacement.
-The pinned client's
-[compatibility document](https://github.com/kubebao/openbao-operator-client/blob/6f69bf2cb1552b08cbfb53a0523bb00ec34f31ef/docs/compatibility.md)
-describes its adapter sources and validation levels.
+Check the CLI build and its dependency with the [source build instructions](installation.md#build-from-source).
+The CLI, client and operators have independent versions. A CLI build does not inherit the installed
+qualification of a different build that uses the same API group.
 
 ## API groups
 
@@ -28,14 +28,27 @@ pinned. Migration annotations do not establish identity across groups.
 [Config policy checks](config.md) use only `config.kubebao.org/v1alpha1`. The client
 reads the named policy before it reads the selected connection. It checks the policy binding before
 that second read. Lists require `list` permission for the selected kind and namespace scope.
-See [shared client development](development.md#shared-client-development) to verify the linked client.
+
+### Guarded policy installations
+
+Use a fresh, matched configuration schema and controller. The endpoint remains `config.kubebao.org/v1alpha1`.
+The API version alone cannot identify support. An older schema can discard the guard. An older controller
+can still write even when the new schema is installed. Replace older readers and automation gates too.
+An older reader can accept matching content without checking the decision. For an enforcement gate,
+use [the establishment check](config.md#check-the-applied-policy) and require exit 0 and `established: true` in JSON.
+
+Before a cutover or restore, stop delivery and every legacy writer. Withdraw write access and
+drain in-flight requests. Keep the installation read-only while you verify the schema, controller identity,
+status persistence and fresh policy observations. Reclassify each policy before granting write access.
+Do not activate an old sample or roll back to a legacy image.
 
 ## Validation levels
 
 The development commands have local HTTP, shell-argument, and pseudo-terminal tests. Configuration cases
 use projected producer observations and synthetic failures for Observe, Enforce, drift, post-write confirmation,
-legacy schemas, denied reads, and replaced objects. Older custom resource definitions can admit a Ready
-condition without the structured comparison needed by `config check` or adoption.
+missing enforcement decisions, held changes, denied reads, stale syncs and replaced objects.
+Older custom resource definitions can admit a Ready condition without the structured comparison needed by
+`config check` or adoption.
 
 Lifecycle cases cover both generation acknowledgements, completed test digests, independently reported active
 tests, saved requests, blocked controls, and a simulated three-voter partition sequence. The local tests do
@@ -43,12 +56,9 @@ not extend the installed operator baselines below.
 
 ### Distribution
 
-The **Distribution rehearsal** workflow exercises Linux and macOS archives natively on amd64 and arm64. It verifies
-the source commit, checksums, four binary SBOMs, Krew installation from the local archive, and a source rebuild. The
-generated Homebrew formula is built and tested on macOS in a temporary prefix. This does not qualify Homebrew bottles,
-Linux Homebrew installation, Apple signing, notarization, or managed-device download policies.
-
-Packaging checks do not connect to an operator or extend the runtime baselines below.
+The [installation guide](installation.md) covers a source build and the same executable as a kubectl plugin.
+This establishes local command behavior only. An archive, package manager or signed distribution requires
+separate verification.
 
 ### Operator capabilities
 
@@ -106,15 +116,7 @@ exits `3`. To repeat the check, see the [read-only restore test](doctor.md#read-
 The fixtures run in disposable Kind clusters: one voter, three voters with one steady read replica, and one voter with a
 zero-replica read pool. For each fixture, the test runs a server dry-run without persisted changes, submits one guarded
 restart, waits for marker, revision, and readiness convergence, and checks that every original UID-confirmed Pod was
-replaced. To repeat the check, see the [runtime test procedure](development.md#rolling-restart-runtime-qualification).
-
-### Nix source packaging
-
-The Nix workflow evaluates and builds the source flake natively on Linux/amd64, Linux/arm64, and macOS/arm64. It runs Go
-tests and verifies source identity, CLI startup, the kubectl plugin entry point, plugin completion, and installed shell
-completion. The lockfile, compiler source checksum, and Go vendor hash pin the build inputs. This does not extend
-operator, Apple signing, or production qualification. Intel macOS is outside the current nixpkgs platform set; use the
-archive or Homebrew installation path there.
+replaced.
 
 ## Unsupported
 

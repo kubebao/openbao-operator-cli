@@ -26,7 +26,7 @@ in
       ../THIRD_PARTY_LICENSES
     ];
   };
-  vendorHash = "sha256-moqz6RsB/gT09r6JaRlaODAV8KXYcGJjetrkYbRiFQE=";
+  vendorHash = "sha256-rGBdYWZ7eUVEWpdZ60Ge3aK5an9dEkXNAxyOcVqeNKE=";
   overrideModAttrs = _: { name = "kubebao-go-modules"; };
   subPackages = [ "cmd/kubebao" ];
   env = {

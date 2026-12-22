@@ -67,7 +67,8 @@ func WriteList(writer io.Writer, view ListView) error {
 		b.WriteString("\n" + render.Heading(title) + "\n" + table)
 	}
 	if view.ResultCode == "incomplete" {
-		b.WriteString(render.Status(render.Unknown, "The list is incomplete; clusters that could not be read are not shown.") + "\n")
+		b.WriteString(render.Status(render.Unknown, "Incomplete list · unreadable clusters are omitted.") + "\n")
+		b.WriteString(render.ListAccessHint(view.Collection, view.AllNamespaces))
 	}
 	if _, err := io.WriteString(writer, b.String()); err != nil {
 		return fmt.Errorf("write cluster list: %w", err)
@@ -123,6 +124,17 @@ func writeRows(b *strings.Builder, view ListView) {
 	}
 	b.WriteString("\n" + render.Inventory(headers, rows, "  ", view.Width))
 	first := view.Rows[0]
+	for _, row := range view.Rows {
+		if row.Observation == nil || row.Rejected {
+			first = row
+			break
+		}
+		issues, _, gaps := splitAttention(row.Observation.Attention)
+		if len(issues)+len(gaps) > 0 {
+			first = row
+			break
+		}
+	}
 	target := view.Target
 	target.Namespace = first.Namespace
 	example := render.ClusterCommand(target, "status", first.Name)
@@ -196,8 +208,8 @@ func attention(r ListRow) string {
 	if r.Rejected {
 		return render.Paint(render.Bad, "✗ cannot interpret")
 	}
-	issueItems, noteItems, gapItems := splitAttention(r.Observation.Attention)
-	issues, notes, gaps := len(issueItems), len(noteItems), len(gapItems)
+	issueItems, _, gapItems := splitAttention(r.Observation.Attention)
+	issues, gaps := len(issueItems), len(gapItems)
 	switch {
 	case issues == 1:
 		return render.Paint(render.Warn, "! 1 issue")
@@ -205,11 +217,7 @@ func attention(r ListRow) string {
 		return render.Paint(render.Warn, fmt.Sprintf("! %d issues", issues))
 	case gaps > 0:
 		return render.Paint(render.Unknown, "? evidence incomplete")
-	case notes == 1:
-		return render.Paint(render.Info, "• 1 note")
-	case notes > 1:
-		return render.Paint(render.Info, fmt.Sprintf("• %d notes", notes))
 	default:
-		return render.Paint(render.Good, "✓ none reported")
+		return "—"
 	}
 }

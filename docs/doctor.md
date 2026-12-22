@@ -1,4 +1,8 @@
-# Diagnose operator and workload observations
+# Diagnose a cluster
+
+Start with [cluster status](status.md). If the cluster reports a problem or you need workload evidence,
+confirm [read permissions](#permissions) and run doctor against the same selection.
+Use these examples as alternatives. For the last command, you need an existing local support bundle.
 
 `kubebao cluster doctor` collects Kubernetes evidence and maps shared diagnostic results into CLI findings.
 
@@ -14,6 +18,16 @@ kubebao cluster doctor --bundle prod-support.tar.gz
 The command accepts the [status](status.md) connection options and its native and legacy API adapters.
 It does not mutate resources, collect logs, read Secrets, or contact OpenBao or cloud APIs. Local provider-text
 projection is not implemented. [Support bundles](support-bundles.md) provide offline diagnosis.
+
+## Investigate a result
+
+1. If diagnosis exits 3, read the collection steps and coverage gaps with `-v`. A denied workload
+   list leaves coverage incomplete even when the cluster itself was readable. Check the context and
+   namespace with the owner before requesting access. Do not treat missing Pods in that report as deleted.
+2. If diagnosis exits 2, inspect the affected resource and rule ID. Compare the condition generation
+   with the selected object. Use `--fail-on error` only if warnings are acceptable for your task.
+3. For exit 0, review the selected threshold. A complete report below that threshold can still contain
+   findings. Use a [specific check](status.md#check-a-requirement) for an availability or backup assertion.
 
 ## Reads and association
 
@@ -40,6 +54,11 @@ The related sequence shares a 64-request, 3,000-candidate, 48 MiB transfer/reten
 verification request. The entire command shares the requested deadline, including the initial cluster read. A limit,
 pagination loop, invalid envelope, inconsistent list version, or duplicate identity prevents complete collection.
 Independent approved evidence remains available after another scope fails.
+
+If a selected rule lacks evidence, the summary reports an incomplete diagnosis before listing findings.
+The resource tree identifies failed lists, including permission denials. Check the namespace and ask the
+Kubernetes administrator for the missing list permission. A separate `cluster check --require available`
+can succeed because it only needs the cluster report. It cannot verify workload or restore coverage.
 
 ## Rules and completeness
 
@@ -159,35 +178,7 @@ and later are the qualification target; absent Ready-condition acknowledgement s
 
 ## Read-only restore qualification
 
-`TestOperatorRestoreDoctorAndBundleReplay` observes a caller-provisioned restore through live diagnosis, support-bundle
-collection, and repeated offline diagnosis. It creates no Kubernetes resources. Run it after the fixture reaches a stable
-reported phase. Ordinary `make check` skips this test; a skipped test adds no operator qualification.
-
-Set these environment variables with the prefix `KUBEBAO_TEST_RESTORE_`:
-
-| Suffix | Required value |
-| --- | --- |
-| `KUBECONFIG` | Dedicated kubeconfig path |
-| `CONTEXT` | Context in that kubeconfig |
-| `API_GROUP` | `kubebao.org` or `openbao.org` |
-| `NAMESPACE` | Namespace containing the cluster and restore request |
-| `CLUSTER`, `TARGET_UID` | Cluster name and expected current UID |
-| `REQUEST`, `REQUEST_UID` | Restore request name and UID |
-| `PHASE` | Expected reported restore phase |
-| `CANDIDATE_COUNT` | Exact count of all restore requests in the namespace, from 1 to 1,000 |
-| `COVERAGE` | Expected restore-rule state: `evaluated` or `insufficient_evidence` |
-| `MISSING_REASON` | Required when coverage is insufficient; for example, `association_unconfirmed` |
-| `FINDING_SEVERITY` | Expected finding for that request: `none`, `info`, or `error` |
-| `EXIT_CODE` | Expected diagnosis exit code with `--fail-on none`: `0` or `3` |
-
-Run the test with workspace resolution disabled:
-
-```sh
-GOWORK=off go test -count=1 -timeout=3m -v ./internal/cli \
-  -run '^TestOperatorRestoreDoctorAndBundleReplay$'
-```
-
-The test verifies the declared target UID, request UID, phase, UID association, and final target verification. It retains
-every admitted restore candidate, including requests without confirmed associations. Older unconfirmed requests can
-therefore keep coverage insufficient. The test checks the declared coverage and exit code without changing the CLI's
-historical-restore policy. Offline diagnosis uses the bundle's captured policy and reference time.
+The [restore observation baselines](compatibility.md#restore-observation) cover specific installations.
+A diagnosis can include earlier restore requests in the namespace. Check the target UID, owner references
+and collection scope before attributing a finding to this cluster. If association remains unconfirmed,
+retain the incomplete result. A reported restore phase cannot establish that an application can use the data.
