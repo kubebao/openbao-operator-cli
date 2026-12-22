@@ -9,8 +9,8 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/kubebao/openbao-operator-client v0.2.1-0.20261221223005-6f69bf2cb155
 	github.com/spf13/cobra v1.10.2
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 )
 
 require (
