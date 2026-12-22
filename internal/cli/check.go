@@ -131,7 +131,7 @@ func (r *checkReport) assess(result diagnose.RequirementResult) {
 		r.ExitCode = 0
 	case diagnose.Unmet:
 		r.ExitCode = 2
-	case diagnose.Incomplete:
+	case diagnose.Incomplete, diagnose.Blocked:
 		r.ExitCode = 3
 	default:
 		r.incomplete("unsupported_result")
@@ -154,18 +154,24 @@ func (o checkOptions) run(command *cobra.Command, term *terminal, sample func(co
 		}
 	}
 	report := o.evaluate(ctx, progress, sample)
+	if report.policyCheck() && report.ExitCode != 0 {
+		// A later UID or generation change can invalidate a successful sample.
+		report.Established = new(false)
+	}
 	progress.Clear()
 	out := term.stdout(command)
 	var err error
 	if o.output == "json" {
-		err = writeJSON(out.Unstyled(), report)
+		wire := report
+		wire.Reason = configV1Reason(wire.Reason)
+		err = writeJSON(out.Unstyled(), wire)
 	} else {
 		err = writeCheckText(out, report, o.verbose)
 	}
 	if err != nil {
 		return err
 	}
-	return reportResult("check", report.Reason, report.ExitCode)
+	return reportResult("check", displayReason(report.Reason), report.ExitCode)
 }
 
 func (o checkOptions) evaluate(ctx context.Context, progress *render.Progress, sample func(context.Context) checkReport) checkReport {
@@ -199,7 +205,7 @@ func (o checkOptions) evaluate(ctx context.Context, progress *render.Progress, s
 			}
 			return r
 		}
-		progress.Update(fmt.Sprintf("Waiting for %s · %s", r.Requirement, render.Humanize(r.Reason)))
+		progress.Update(fmt.Sprintf("Waiting for %s · %s", r.Requirement, render.Humanize(displayReason(r.Reason))))
 		if !nextSample(ctx, o.interval) {
 			return stoppedCheck(ctx, r)
 		}

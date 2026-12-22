@@ -148,7 +148,7 @@ func (s *ConfigSnapshot) named(label string, read shared.Collection, count int) 
 		return true
 	}
 	s.ResultCode, s.Reason = "incomplete", label+"_"+string(read.Outcome)
-	if read.Outcome == shared.CollectionDeleted && s.Target.UID == "" {
+	if read.Outcome == shared.CollectionNotFound && s.Target.UID == "" {
 		s.ResultCode, s.Reason = "not_found", label+"_not_found"
 	}
 	if read.Outcome == shared.CollectionComplete {

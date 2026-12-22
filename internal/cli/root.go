@@ -51,9 +51,9 @@ func newCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 			"Each group works independently. Only the cluster controls change Kubernetes state.\n" +
 			"kubebao never reads Secrets or connects directly to OpenBao.",
 		Example: "  kubebao cluster status prod -n security\n" +
-			"  kubebao config status policy/payments-read -n payments",
+			"  kubebao config status policy/payments-read -n platform-config",
 		Version:       info.String(),
-		Args:          cobra.NoArgs,
+		Args:          groupArgs,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(command *cobra.Command, _ []string) error {
@@ -67,7 +67,10 @@ func newCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 		if command == command.Root() && strings.Contains(err.Error(), "'v' in -v") {
 			return fmt.Errorf("%w; use --version for the version, or -v after a command for verbose output", err)
 		}
-		return err
+		if command.HasSubCommands() {
+			return groupError(command, command.Flags().Args())
+		}
+		return fmt.Errorf("%w. Run %s --help for valid flags", err, command.CommandPath())
 	})
 	term.addFlags(root)
 	root.AddCommand(newClusterCommand(info, term), newConfigCommand(info, term), newVersionCommand(info))
@@ -75,7 +78,50 @@ func newCommand(info buildinfo.Info, term *terminal) *cobra.Command {
 		root.Annotations = map[string]string{cobra.CommandDisplayNameAnnotation: "kubectl kubebao"}
 		pluginExamples(root)
 	}
+	root.InitDefaultHelpCmd()
+	for _, child := range root.Commands() {
+		if child.Name() == "help" {
+			child.Args = func(c *cobra.Command, args []string) error {
+				selected, rest, err := c.Root().Find(args)
+				if err != nil {
+					return err
+				}
+				return groupArgs(selected, rest)
+			}
+		}
+	}
 	return root
+}
+
+func groupArgs(command *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	return groupError(command, args)
+}
+
+// Never infer a target, run a corrected command or echo unparsed flags.
+func groupError(command *cobra.Command, args []string) error {
+	path := command.CommandPath()
+	if commandName(command) == "config list" {
+		return fmt.Errorf("select a kind. Run %s policies -n NAME or %s connections -n NAME", path, path)
+	}
+	if len(args) > 0 {
+		verb := args[0]
+		if command == command.Root() {
+			switch verb {
+			case "status", "doctor", "check", "list":
+				return fmt.Errorf("select a group. Run %s cluster %s --help or %s config %s --help", path, verb, path, verb)
+			}
+		}
+		command.SuggestionsMinimumDistance = 2
+		if len(verb) < 64 {
+			if names := command.SuggestionsFor(verb); len(names) != 0 {
+				return fmt.Errorf("unknown command. Run %s %s --help", path, names[0])
+			}
+		}
+	}
+	return fmt.Errorf("select a command before its flags. Run %s --help", path)
 }
 
 func pluginExamples(command *cobra.Command) {
@@ -87,7 +133,7 @@ func pluginExamples(command *cobra.Command) {
 
 func commandGroup(name, summary string) *cobra.Command {
 	return &cobra.Command{
-		Use: name, Short: summary, Args: cobra.NoArgs,
+		Use: name, Short: summary, Args: groupArgs,
 		RunE: func(command *cobra.Command, _ []string) error { return command.Help() },
 	}
 }

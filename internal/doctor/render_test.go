@@ -61,3 +61,35 @@ func TestConditionFindingsAreTitledByConditionWithATargetedCommand(t *testing.T)
 		t.Fatalf("warning is not ordered before the note:\n%s", text)
 	}
 }
+
+func TestIncompleteBeforeNotesAndMissingChildren(t *testing.T) {
+	t.Parallel()
+	for _, offline := range []bool{false, true} {
+		snapshot := evidence.Snapshot{
+			Target:             evidence.Target{Name: "prod", UID: "uid-1", Namespace: "team"},
+			NormalizedEvidence: &diagnose.Capture{}, Related: &evidence.Related{}, ResultCode: "incomplete",
+			Collection: []evidence.Step{{Action: "list", Resource: "statefulsets", Outcome: "denied"}},
+		}
+		report := Report{
+			Evidence: snapshot, Findings: []Finding{{Severity: Info, Description: "An advisory."}},
+			Coverage: []RuleCoverage{{State: "insufficient_evidence", RuleID: "KBAO-POD-001"}},
+		}
+		var out bytes.Buffer
+		if err := WriteText(render.Plain(&out), report, "incomplete", TextOptions{Offline: offline}); err != nil {
+			t.Fatal(err)
+		}
+		text := out.String()
+		first := strings.Index(text, "? Diagnosis incomplete")
+		if first < 0 || first > strings.Index(text, "1 note") || strings.Contains(text, "✓") {
+			t.Fatal(text)
+		}
+		if strings.Contains(text, "no owned") || !strings.Contains(text, "statefulsets · permission denied") {
+			t.Fatal(text)
+		}
+		snapshot.Collection[0].Outcome = "collected"
+		snapshot.ResultCode = "completed"
+		if !strings.Contains(ownershipTree(snapshot, false), "no owned") {
+			t.Fatal("lost complete empty collection")
+		}
+	}
+}

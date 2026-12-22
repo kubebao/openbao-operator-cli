@@ -25,6 +25,23 @@ before interpreting its size. A status report includes `observation` for a clust
 `connection` as applicable. Policy status with `--connection` adds `verification.resultCode` and
 `verification.reason`. A reported `comparison` can be stale or unverified. Use `config check` for a gate.
 
+Configuration reports include `lastSyncAgeSeconds` for each policy or connection with a usable
+`lastSyncTime`. The value counts whole seconds at the sample's `completedAt`, including for stale syncs.
+Missing or inconsistent timestamps have no age. Read `freshness` for the age limit decision.
+The v1 reason `write_pending` describes a reported difference in `Observe`. No correction is scheduled by
+that mode. A held check returns `blocked` with reason `enforcement_held` and exit 3.
+Check `readyReason` and `collection` to distinguish an operator failure from a denied Kubernetes read.
+
+Read `policy.initialSyncPolicy` for the declared choice. The optional `policy.enforcement` object shows
+the reported state, reason, recorded choice, binding, generations and available timestamps.
+If the declaration or decision is invalid or unsupported, check `policy.enforcementIssue`.
+A hold can retain its state and reason even when the binding is unavailable. Use `-v`
+to compare the recorded decision binding with the current target. If the hold changes across reads,
+`firstHoldReason` preserves the earlier reason. A single policy read or list cannot verify the binding.
+Paired policy status, doctor, check and adoption reports include `established`. Only a verified
+Enforce match sets this to `true`.
+Use `--require established` when an Observe match must not pass.
+
 Checks include `requirement`, `selected`, and `attempts`. For example, the following commands show a subset
 of an availability check. Preserve the CLI exit code before processing JSON.
 
@@ -61,15 +78,42 @@ requests, support bundle format v3, and local version output have separate contr
 | --- | --- |
 | 0 | Report collected, assertion satisfied, or requested control stage completed. Read the stage in `resultCode`. |
 | 1 | Invalid input, configuration or output failure, missing initial target, ambiguous API selection, or rejected request. |
-| 2 | A check is `unmet`, doctor reached its threshold, or an adoption comparison predicts a write. |
+| 2 | A check is `unmet`, doctor reached its threshold, or an adoption comparison reports a difference. |
 | 3 | Required evidence is incomplete, a pinned target changed, or a control remains unresolved. |
 
 A complete status or list can describe unhealthy resources and return 0. A completed support bundle can
 include findings. Doctor uses `--fail-on warning` by default. Choose `info`, `warning`, `error`, or `none`.
 Missing required evidence takes precedence over that threshold and retains confirmed findings.
 
-Only `matching` returns 0 for [adoption](config.md#interpret-the-report). A blocked, unverified, or
-unknown adoption assessment returns 3. A routine policy check uses `satisfied`, `unmet`, or `incomplete`.
+Only `matching` returns 0 for [adoption](adoption.md#interpret-the-report). A blocked, unverified, or
+unknown adoption assessment returns 3. A policy check uses `satisfied`, `unmet`, `blocked`, or `incomplete`.
+
+## Gate a deployment on established enforcement
+
+Use this example in a shell with `jq` after confirming the context and delivered generation. It checks
+the applied `payments-read` policy. A list or status report cannot satisfy this gate. Preserve the command’s
+exit code before reading JSON. Reject a missing, malformed or unexpected success report.
+
+```sh
+(
+  report=$(mktemp) || exit 1
+  trap 'rm -f "$report"' EXIT
+  result=0
+  kubebao config check policy/payments-read -n platform-config --connection default \
+    --require established -o json > "$report" || result=$?
+  if test "$result" -ne 0; then
+    exit "$result"
+  fi
+  jq -se 'length == 1 and (.[0] |
+    .schemaVersion == "v1" and .command == "config check" and
+    .requirement == "established" and .resultCode == "satisfied" and
+    .exitCode == 0 and .established == true)' "$report" >/dev/null || exit 1
+)
+```
+
+Exit 0 confirms a matched, established decision for the sampled target. Test application access separately.
+Exit 1 includes local validation failures in this script. Exit 2 reports a difference. For exit 3, inspect
+the incomplete or blocked result before retrying. A hold requires a new review.
 
 ## Watch and wait
 
@@ -78,7 +122,7 @@ resource generation can appear in the stream. Replacing the selected UID ends th
 
 Use `check --wait` to evaluate a single assertion repeatedly. The first collection pins the UID and
 generation. A backup check also pins the selected digest. A policy check pins the connection UID,
-generation, and OpenBao cluster ID. A changed selection or failed read stops the wait. The command writes
+generation, and OpenBao cluster ID. A hold, changed selection or failed read stops the wait. The command writes
 one final report. `waitResult` is `satisfied`, `stopped`, `timeout`, or `interrupted`.
 
 The default `--poll-interval` is 2 seconds and the minimum is `100ms`. The default `--request-timeout` is

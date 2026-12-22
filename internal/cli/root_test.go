@@ -194,3 +194,26 @@ func TestOldPathsAndAmbiguousScopesAreRejectedLocally(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstCommandHints(t *testing.T) {
+	t.Setenv("KUBECONFIG", "/missing/no-kubeconfig")
+	for _, exe := range []string{"kubebao", "kubectl-kubebao"} {
+		prefix := strings.ReplaceAll(exe, "-", " ")
+		for _, tc := range []struct{ args, want string }{
+			{"status", prefix + " cluster status --help"},
+			{"help status", prefix + " config status --help"},
+			{"status prod -n team", prefix + " cluster status --help"},
+			{"config list -n team", prefix + " config list policies -n NAME"},
+			{"cluster statsu", prefix + " cluster status --help"},
+			{"config statsu -n team", prefix + " config status --help"},
+			{"cluster status prod --require available", prefix + " cluster status --help"},
+			{"cluster list", "--kubeconfig FILE"},
+		} {
+			var out, stderr bytes.Buffer
+			code := execute(t.Context(), exe, strings.Fields(tc.args), &out, &stderr)
+			if code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), tc.want) {
+				t.Errorf("%s %s: exit %d, want %q, got %s %s", exe, tc.args, code, tc.want, &stderr, &out)
+			}
+		}
+	}
+}

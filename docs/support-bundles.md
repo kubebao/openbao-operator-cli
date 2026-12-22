@@ -4,11 +4,15 @@
 read-only collector and permissions as [doctor](doctor.md). It does not pause the cluster, enable maintenance, upload
 data, read Secrets, or contact OpenBao or cloud APIs.
 
+Confirm the selected context, namespace and cluster first. Choose a new file in a restricted directory.
+
 ```sh
-kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz
-kubebao cluster support-bundle prod -n security --max-backup-age 48h --output-file prod-support.tar.gz --overwrite
-kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz --output json
+kubebao cluster support-bundle prod -n security --output-file prod-support.tar.gz -o json
 ```
+
+Review the [collection result](#results) and the captured identity before sharing the file. To diagnose
+the same evidence without access to the cluster, use [offline diagnosis](#offline-diagnosis). Preserve the
+original archive and record how you obtained it. A format check alone cannot authenticate its source.
 
 The output directory must exist. The command refuses to replace an existing output file unless `--overwrite` is set.
 It finalizes a mode `0600` temporary archive in that directory, then publishes it atomically. The temporary file is
@@ -18,7 +22,8 @@ Collection has the same candidate, page, byte, and duration bounds as `doctor`. 
 then allows up to ten seconds to finalize already captured evidence. A forced process termination can prevent cleanup
 or publication.
 
-Live `doctor` and offline `doctor --bundle` report the same `restoreTest` summary from captured backup status. The comparison
+Live `doctor` and offline `doctor --bundle` report the same `restoreTest` summary from captured backup status. The
+comparison
 uses the latest backup and the last completed restore test as of collection. It has no effect on findings or exit codes.
 
 ## Contents and disclosure scope
@@ -49,7 +54,8 @@ The current collector covers the target cluster and bounded StatefulSet, Pod, an
 retains admitted candidates, including foreign and unconfirmed candidates, so collection counts and offline association
 checks remain reproducible. StatefulSet and Pod reads use the cluster selector; restore candidates come from a bounded
 namespace LIST. Labels select candidates and do not prove ownership. The bundle can therefore include names, UIDs, and
-approved operational fields for candidates that do not belong to the selected cluster. It contains no raw namespace dump.
+approved operational fields for candidates that do not belong to the selected cluster. It contains no raw namespace
+dump.
 
 Projection excludes raw ConfigMap contents, container arguments, literal environment values, arbitrary annotations,
 authentication references, self-init payloads, and provider messages. Logs are not implemented, and no `logs/` directory
@@ -88,7 +94,8 @@ reference time. It recomputes findings and coverage; it does not trust `summary.
 With the same CLI build, equivalent live and offline inputs produce the same findings and coverage.
 
 The report describes the captured cluster state. It does not establish the current state. Text identifies offline
-analysis and captured times. JSON uses `source: "bundle"`. Kubernetes flags, a cluster name, and `--max-backup-age` cannot
+analysis and captured times. JSON uses `source: "bundle"`. Kubernetes flags, a cluster name, and `--max-backup-age`
+cannot
 be combined with `--bundle`. Output and failure-threshold options remain available. Doctor retains its usual exit codes,
 including `2` for findings and `3` for incomplete collection or evaluation.
 
@@ -111,7 +118,8 @@ The reader opens a regular file, reads it without extracting entries, and enforc
 | JSON nesting | 64 levels |
 
 The reader rejects unexpected paths, duplicate entries, links, non-regular entries, PAX extensions, missing files,
-invalid gzip checksums, concatenated gzip streams, trailing nonzero tar data, invalid UTF-8, duplicate JSON keys, unknown
+invalid gzip checksums, concatenated gzip streams, trailing nonzero tar data, invalid UTF-8, duplicate JSON keys,
+unknown
 JSON fields in the manifest or capture, mismatched target identity, and unsupported versions. These checks validate
 format and internal consistency. They do not authenticate the bundle's source.
 
@@ -119,6 +127,5 @@ Synthetic command and archive tests cover replay, privacy exclusions, partial an
 interrupted collection, file publication, output failures, and hostile inputs. They do not qualify additional operator
 versions, resource types, lifecycle actions, or nonempty restore correlation against a live operator.
 
-The [read-only restore runtime test](doctor.md#read-only-restore-qualification) checks a caller-provisioned nonempty
-restore and its bundle replay. See [restore observation](compatibility.md#restore-observation)
-for the qualified baselines and limits.
+See [read-only restore qualification](doctor.md#read-only-restore-qualification) for the scope of restore
+observations and [compatibility](compatibility.md#restore-observation) for the tested baselines.

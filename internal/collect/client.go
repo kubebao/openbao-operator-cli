@@ -79,13 +79,16 @@ func newClient(options Options) (*Client, error) {
 	if err != nil {
 		return nil, errors.New("cannot load kubeconfig; check --kubeconfig and KUBECONFIG")
 	}
+	if len(raw.Contexts) == 0 {
+		return nil, errors.New("no contexts in kubeconfig. Select a file with --kubeconfig FILE or set KUBECONFIG")
+	}
 	contextName := options.Context
 	if contextName == "" {
 		contextName = raw.CurrentContext
 	}
 	selected, ok := raw.Contexts[contextName]
 	if !ok || selected == nil {
-		return nil, errors.New("selected Kubernetes context does not exist; check --context and kubeconfig")
+		return nil, errors.New("selected Kubernetes context does not exist. Run kubectl config get-contexts and select --context NAME")
 	}
 	loader := clientcmd.NewNonInteractiveClientConfig(
 		*raw,

@@ -9,12 +9,12 @@
 
 **Inspect OpenBao clusters, connections, and policies through Kubernetes.**
 
-[Quick start](#quick-start) • [Install](docs/installation.md) • [Documentation](#documentation) • [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) • [Install](docs/installation.md) • [CLI manual](docs/README.md) • [Contributing](CONTRIBUTING.md)
 
 </div>
 
 > [!NOTE]
-> Build the CLI [from source](docs/installation.md#build-from-source) or [with Nix](docs/nix.md).
+> [Build from source](docs/installation.md#build-from-source) with access to the exact pinned client.
 > Release archives, Homebrew, and Krew are not available yet.
 
 `kubebao cluster` works with the [OpenBao Operator](https://github.com/kubebao/openbao-operator).
@@ -50,21 +50,22 @@ for the latest reported snapshot. [Read what each check establishes](docs/status
 ### Inspect an applied policy
 
 ```sh
-kubebao config list connections -n payments
-kubebao config list policies -n payments
-kubebao config status policy/payments-read -n payments --connection default
-kubebao config doctor connection/default -n payments
-kubebao config check policy/payments-read -n payments --connection default --require match
+kubebao config list connections -n platform-config
+kubebao config list policies -n platform-config
+kubebao config status policy/payments-read -n platform-config --connection default
+kubebao config doctor connection/default -n platform-config
+kubebao config check policy/payments-read -n platform-config --connection default --require match
 ```
 
 These commands need no export or lifecycle operator. A match verifies the operator's comparison for
-the applied generation. Confirm Git delivery and application access separately. If you have only policy
+the applied generation. In `Enforce`, the check also requires verified establishment. Confirm Git delivery
+and application access separately. If you have only policy
 read access, omit `--connection` from status. [Inspect or adopt a policy](docs/config.md).
 
 ### Automate a check
 
 Add `-o json` for a versioned report. Use `--wait --wait-timeout 2m` to wait for the same revision.
-A check exits 0 when satisfied, 2 when unmet, or 3 when evidence is incomplete. Invalid requests and
+A check exits 0 when satisfied, 2 when unmet, or 3 when blocked or incomplete. Invalid requests and
 target selection errors exit 1. A successful status read can still show a fault. See
 [output and exit codes](docs/output.md).
 
@@ -74,7 +75,7 @@ target selection errors exit 1. A successful status read can still show a fault.
 | --- | --- |
 | Lifecycle | An `OpenBaoCluster` served by `kubebao.org/v1alpha1` or `openbao.org/v1alpha1` |
 | Configuration | Namespaced `OpenBaoPolicy` or `OpenBaoConnection` resources in `config.kubebao.org/v1alpha1` |
-| Kubernetes | 1.34 or later, subject to the [tested combinations and limits](docs/compatibility.md) |
+| Kubernetes | CLI baseline 1.34. Guarded configuration requires 1.35 or later. See [compatibility](docs/compatibility.md). |
 | Access | A kubeconfig with [permissions for the selected commands](docs/installation.md#permissions) |
 
 ## Commands
@@ -92,13 +93,15 @@ target selection errors exit 1. A successful status read can still show a fault.
 | [`config list`, `config status`](docs/config.md) | Find policies or connections and watch a named resource | No |
 | [`config doctor`](docs/config.md#diagnose-a-connection) | Diagnose a policy or connection and optional dependents | No |
 | [`config check`](docs/config.md#check-the-applied-policy) | Check one policy against a selected connection | No |
-| [`config adoption compare`, `config adoption verify`](docs/config.md#verify-the-handoff) | Assess a selected export or verify a handoff | No |
+| [`config adoption compare`, `config adoption verify`](docs/adoption.md#verify-the-handoff) | Assess a selected export or verify a handoff | No |
 | [`completion`](docs/installation.md#shell-completion), `version` | Generate a shell script or print build information | No |
 
 Use `--help` after a command for flags and examples. The CLI does not start backups, upgrades, restores,
 installation, scaling, or automatic repairs. Use `bao` for OpenBao administration.
 
 ## Documentation
+
+- [First steps](docs/README.md) · [Command reference](docs/commands.md) · [Policy adoption](docs/adoption.md)
 
 - [Installation](docs/installation.md) · [Cluster status and checks](docs/status.md) · [Configuration](docs/config.md)
 - [Cluster diagnosis](docs/doctor.md) · [Support bundles](docs/support-bundles.md) · [Controls](docs/controls.md)

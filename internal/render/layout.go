@@ -42,6 +42,42 @@ func AlignedFields(fields []Field, indent string, labelWidth int) string {
 	return b.String()
 }
 
+// Parts keeps each fact intact, starting a new line between facts as needed.
+func Parts(width int, parts ...string) string {
+	var lines []string
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		if n := len(lines); n > 0 && Width(lines[n-1])+3+Width(part) <= width {
+			lines[n-1] += " · " + part
+		} else {
+			lines = append(lines, part)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// FitFields keeps a shared label column when possible. A value that needs
+// more space starts on the next line, so even narrow views retain full IDs.
+func FitFields(fields []Field, indent string, width int) string {
+	labels := LabelWidth(fields)
+	available := width - Width(indent) - labels - 2
+	var b strings.Builder
+	for _, f := range fields {
+		parts := strings.Split(f.Value, " · ")
+		f.Value = Parts(available, parts...)
+		if Width(f.Value) <= available && strings.Count(f.Value, "\n") < 2 {
+			b.WriteString(AlignedFields([]Field{f}, indent, labels))
+			continue
+		}
+		b.WriteString(indent + Faint(f.Label) + "\n")
+		prefix := indent + "  "
+		b.WriteString(Indent(Parts(width-Width(prefix), parts...), prefix) + "\n")
+	}
+	return b.String()
+}
+
 // Table renders a borderless table with emphasised headers, like kubectl output.
 func Table(headers []string, rows [][]string, indent string) string {
 	if len(rows) == 0 {

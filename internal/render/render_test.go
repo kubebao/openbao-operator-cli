@@ -154,3 +154,21 @@ func TestTerminalControlSurvivesDisabledColor(t *testing.T) {
 		t.Fatal("unstyled writes must reach the destination unchanged")
 	}
 }
+
+func TestFitFieldsKeepsIdentifiersIntact(t *testing.T) {
+	t.Parallel()
+	id := "da1fb4b9-e275-42b2-97ef-d70b6e20b504"
+	fields := []Field{
+		{Label: "Historical connection", Value: "UID " + id + " · generation 2 · cluster original"},
+		{Label: "Historical target", Value: "team · sys/policies/acl/app-read"},
+	}
+	for _, width := range []int{48, 80, 120} {
+		result := FitFields(fields, "  ", width)
+		if Width(result) > width || !strings.Contains(result, "UID "+id) || !strings.Contains(result, "sys/policies/acl/app-read") {
+			t.Fatalf("width %d: %s", width, result)
+		}
+	}
+	if result := FitFields(fields, "  ", 120); result != Fields(fields, "  ") {
+		t.Fatalf("unexpected layout for a wide terminal: %s", result)
+	}
+}

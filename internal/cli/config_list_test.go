@@ -89,8 +89,8 @@ func TestConnectionDiagnosisAndDependentScope(t *testing.T) {
 		t.Fatal(status)
 	}
 	doctor := runConfig(t, 2, single, "doctor", "connection/handoff")
-	if !strings.Contains(doctor, "KBAO-CONFIG-001") || !strings.Contains(doctor, "cannot distinguish") ||
-		!strings.Contains(doctor, "config doctor connection/handoff -n platform --dependents") {
+	if !strings.Contains(doctor, "KBAO-CONFIG-001") || !strings.Contains(doctor, "Connection blocked") ||
+		!strings.Contains(doctor, "kubectl -n platform get openbaoconnections.config.kubebao.org handoff") {
 		t.Fatal(doctor)
 	}
 	raw := runConfig(t, 0, single, "doctor", "connection/handoff", "--fail-on", "none", "-o", "json")
@@ -142,6 +142,7 @@ func TestConfigReportExplainsMissingAndDifferentPolicies(t *testing.T) {
 		c := f.Policy["status"].(map[string]any)["comparison"].(map[string]any)
 		if tc.action == "Create" {
 			c["action"], c["differingFields"] = "Create", []string{}
+			decisionFixture(f.Policy, f.Connection)
 		}
 		reads := policyReads(f.Policy, f.Connection, f.Policy)
 		for _, verb := range []string{"status", "doctor", "check"} {
@@ -163,6 +164,80 @@ func TestConfigReportExplainsMissingAndDifferentPolicies(t *testing.T) {
 	delete(conn["status"].(map[string]any), "lastSyncTime")
 	text := runConfig(t, 3, []configResponse{{connectionGET, conn}}, "doctor", "connection/handoff")
 	if strings.Contains(text, "unknown · unknown") || !strings.Contains(text, "(last reported)") {
+		t.Fatal(text)
+	}
+}
+
+func TestMissingModeRequiresReview(t *testing.T) {
+	t.Parallel()
+	healthy := loadConfigFixture(t, "compare").Policy
+	delete(healthy["spec"].(map[string]any), "driftPolicy")
+	other := loadConfigFixture(t, "drift").Policy
+	meta := other["metadata"].(map[string]any)
+	meta["name"], meta["uid"] = "z-drift", "uid-drift"
+	page := configPage("OpenBaoPolicy", "", other, healthy)
+	reads := []configResponse{{policiesLIST, page}}
+	text := runConfig(t, 0, reads, "list", "policies", "--max-age", "5m")
+	if !strings.Contains(text, "mode unconfirmed") || strings.Contains(text, "inherited") ||
+		!strings.Contains(text, "config status policy/app-read -n platform --max-age 5m0s") {
+		t.Fatal(text)
+	}
+	raw := runConfig(t, 0, reads, "list", "policies", "-o", "json")
+	result := decodeReport[configListReport](t, raw, "config list policies", 0)
+	if p := (*result.Policies)[0]; p.Mode != "" || p.ModeSource != "unknown" || p.LastSyncAgeSeconds == nil {
+		t.Fatal(raw)
+	}
+	text = runConfig(t, 3, []configResponse{{policyGET, healthy}}, "doctor", "policy/app-read")
+	if !strings.Contains(text, "mode unconfirmed") || strings.Contains(text, "inherited") {
+		t.Fatal(text)
+	}
+}
+
+func TestExcludedPoliciesAreNotDependents(t *testing.T) {
+	t.Parallel()
+	f := loadConfigFixture(t, "compare")
+	shared := loadConfigFixture(t, "compare").Policy
+	slash := loadConfigFixture(t, "compare").Policy
+	for name, obj := range map[string]map[string]any{"shared": shared, "slash": slash} {
+		meta := obj["metadata"].(map[string]any)
+		meta["name"], meta["uid"] = name, "uid-"+name
+	}
+	shared["spec"].(map[string]any)["connectionRef"].(map[string]any)["kind"] = "ClusterOpenBaoConnection"
+	slash["spec"].(map[string]any)["openBaoNamespace"] = "team/"
+	for _, reads := range [][]configResponse{
+		{{policiesLIST, configPage("OpenBaoPolicy", "", shared, f.Policy, slash)}},
+		{
+			{policiesLIST, configPage("OpenBaoPolicy", "PRIVATE_CANARY", shared, f.Policy)},
+			{configScope + "openbaopolicies?continue=PRIVATE_CANARY&limit=100", configPage("OpenBaoPolicy", "", slash)},
+		},
+	} {
+		checkMixedList(t, f, reads)
+	}
+}
+
+func checkMixedList(t *testing.T, f configFixture, reads []configResponse) {
+	t.Helper()
+	raw := runConfig(t, 3, reads, "list", "policies", "-o", "json")
+	list := decodeReport[configListReport](t, raw, "config list policies", 3)
+	if list.Policies == nil || len(*list.Policies) != 1 || (*list.Policies)[0].Name != "app-read" || len(list.Excluded) != 2 ||
+		list.Reason != "policies_partial" {
+		t.Fatal(raw)
+	}
+	for _, excluded := range list.Excluded {
+		if excluded.Namespace != "platform" ||
+			excluded.Reason != "unsupported_connection_ref" && excluded.Reason != "unsupported_openbao_namespace" {
+			t.Fatal(raw)
+		}
+	}
+	reads = append([]configResponse{{connectionGET, f.Connection}}, reads...)
+	raw = runConfig(t, 3, reads, "doctor", "connection/handoff", "--dependents", "-o", "json")
+	deps := decodeReport[configReport](t, raw, "config doctor", 3).Dependents
+	if deps == nil || deps.Complete || len(deps.Confirmed) != 1 || len(deps.Unverified) != 0 || len(deps.Excluded) != 2 {
+		t.Fatal(raw)
+	}
+	text := runConfig(t, 3, reads, "doctor", "connection/handoff", "--dependents")
+	if !strings.Contains(text, "platform/shared") || !strings.Contains(text, "platform/slash") ||
+		!strings.Contains(text, "Confirmed binding (1)") || strings.Contains(text, "No policies reference") {
 		t.Fatal(text)
 	}
 }

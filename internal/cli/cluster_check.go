@@ -114,7 +114,11 @@ func clusterCheckFields(r checkReport, verbose bool) []render.Field {
 
 func writeCheckText(out *render.Output, r checkReport, verbose bool) error {
 	var b strings.Builder
-	b.WriteString(render.TargetHeading(firstNonEmpty(r.Target.Kind, "OpenBaoCluster"), r.Target.Target) + "\n")
+	if r.policyCheck() {
+		b.WriteString(configHeading(r.Target, "namespace "+r.Target.Namespace, out.Width()) + "\n")
+	} else {
+		b.WriteString(render.TargetHeading(firstNonEmpty(r.Target.Kind, "OpenBaoCluster"), r.Target.Target) + "\n")
+	}
 	tone, word := render.Unknown, "Incomplete"
 	switch r.ExitCode {
 	case 0:
@@ -124,17 +128,34 @@ func writeCheckText(out *render.Output, r checkReport, verbose bool) error {
 	case 2:
 		tone, word = render.Bad, "Unmet"
 	}
-	b.WriteString("\n" + render.Status(tone, word+" · "+string(r.Requirement)) + "\n")
-	b.WriteString(render.Wrap(checkReason(r), out.Width(), "  ") + "\n")
+	config := configReport{envelope: r.envelope, configFacts: r.configFacts}
+	reason := checkReason(r)
+	if r.policyCheck() {
+		config.Verification = &policyVerification{ResultCode: diagnose.RequirementState(r.ResultCode), Reason: r.Reason}
+		if r.ResultCode == string(diagnose.Blocked) {
+			tone, word, reason = render.Bad, "Blocked", ""
+		} else if restriction := config.restriction(); restriction != "" {
+			tone, word, reason = render.Bad, "Blocked", restriction
+		} else if config.hasFailure() {
+			tone, word, reason = render.Bad, "Blocked", ""
+		}
+	}
+	title := word + " · " + string(r.Requirement)
+	b.WriteString("\n" + r.decision(render.Status(tone, title), out.Width()) + "\n")
+	if reason != "" {
+		b.WriteString(render.Wrap(reason, out.Width(), "  ") + "\n")
+	}
+	b.WriteString(r.guardSummary(out.Width()))
 	if r.WaitResult == "timeout" {
-		b.WriteString("  The wait deadline expired. This is the last observation.\n")
+		b.WriteString(render.Wrap("The wait deadline expired. This is the last observation.", out.Width(), "  ") + "\n")
 	}
 	writeGaps(&b, r.MissingEvidence, out.Width())
-	writeConfigFindings(&b, r.Findings, out.Width(), verbose, false)
-	if r.Requirement == diagnose.RequireMatch {
-		b.WriteString("\n" + render.Fields(configFields(r.configFacts, verbose), "  "))
-		b.WriteString(render.CollectionTable(r.Collection, verbose, "  "))
-		b.WriteString("\n" + configNext(r.Target, r.configFacts, r.Command, false))
+	r.writeConfigFindings(&b, r.Findings, out.Width(), verbose, false)
+	if r.policyCheck() {
+		b.WriteString(render.Wrap("This check does not test application access.", out.Width(), "  ") + "\n")
+		b.WriteString("\n" + render.FitFields(configFields(r.configFacts, verbose), "  ", out.Width()))
+		b.WriteString(render.CollectionInventory(r.Collection, verbose, "  ", out.Width()))
+		b.WriteString("\n" + config.next(out.Width()))
 	} else {
 		b.WriteString("\n" + render.Fields(clusterCheckFields(r, verbose), "  "))
 		b.WriteString(render.CollectionTable(r.Collection, verbose, "  "))
@@ -144,11 +165,15 @@ func writeCheckText(out *render.Output, r checkReport, verbose bool) error {
 					out.Width(), "  ") + "\n",
 			)
 		}
-		next := render.ClusterCommand(r.Target.Target, "status", r.Target.Name)
-		if r.ExitCode == 2 {
-			next = render.ClusterCommand(r.Target.Target, "doctor", r.Target.Name)
+		switch {
+		case r.Reason == "not_found" || r.Reason == "resource_deleted" || r.Reason == "resource_replaced":
+			b.WriteString(render.NextCommand("Check the namespace and list clusters", render.ClusterCommand(r.Target.Target, "list"), "  "))
+		case strings.HasSuffix(r.Reason, "_denied"):
+			b.WriteString(render.Wrap("Check -n NAME or ask the administrator for read access.", out.Width(), "  ") + "\n")
+		case r.ExitCode > 1:
+			next := render.ClusterCommand(r.Target.Target, "doctor", r.Target.Name)
+			b.WriteString(render.NextCommand("Diagnose the cluster and its workloads", next, "  "))
 		}
-		b.WriteString(render.NextCommand("Inspect the cluster", next, "  "))
 	}
 	if _, err := out.WriteString(b.String()); err != nil {
 		return fmt.Errorf("write check: %w", err)
@@ -157,8 +182,8 @@ func writeCheckText(out *render.Output, r checkReport, verbose bool) error {
 }
 
 func checkReason(r checkReport) string {
-	if r.Requirement == diagnose.RequireMatch {
-		if r.ResultCode == string(diagnose.Unmet) {
+	if r.policyCheck() {
+		if r.ResultCode == string(diagnose.Unmet) && r.Reason != "enforcement_not_requested" {
 			return policyDifference(r.Comparison)
 		}
 		return configReason(r.Reason)

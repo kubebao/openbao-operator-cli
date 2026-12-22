@@ -107,6 +107,9 @@ func postWriteFixture(t *testing.T) map[string]map[string]any {
 	for _, resource := range objects {
 		resource["status"].(map[string]any)["lastSyncTime"] = now
 	}
+	for _, key := range []string{"postwrite", "confirmed"} {
+		decisionFixture(objects[key], objects["connection"])
+	}
 	return objects
 }
 
@@ -154,47 +157,31 @@ func TestConfigPolicyReadScopes(t *testing.T) {
 	}
 }
 
-func TestPolicyModeSourceAndPruneWarning(t *testing.T) {
+func TestExplicitModeAndRetentionRequired(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		resource, connection, mode, source string
-		warn                               bool
-	}{
-		{"", "", "Enforce", "operator_default", false},
-		{"", "Observe", "Observe", "connection", true},
-		{"", "Enforce", "Enforce", "connection", false},
-		{"Observe", "Enforce", "Observe", "resource", true},
-		{"Enforce", "Observe", "Enforce", "resource", false},
+	for _, tc := range []struct{ mode, defaultMode, deletion string }{
+		{"", "", "Retain"},
+		{"", "Observe", "Retain"},
+		{"", "Enforce", "Retain"},
+		{"Observe", "Enforce", "Delete"},
+		{"Enforce", "Observe", "Delete"},
 	} {
-		t.Run(tc.resource+"-"+tc.connection, func(t *testing.T) {
-			f := loadConfigFixture(t, "compare")
-			spec := f.Policy["spec"].(map[string]any)
-			spec["deletionPolicy"] = "Delete"
+		f := loadConfigFixture(t, "compare")
+		if tc.mode == "Enforce" {
+			f = loadConfigFixture(t, "enforce")
+		}
+		spec := f.Policy["spec"].(map[string]any)
+		spec["deletionPolicy"] = tc.deletion
+		if tc.mode == "" {
 			delete(spec, "driftPolicy")
-			if tc.resource != "" {
-				spec["driftPolicy"] = tc.resource
-			}
-			if tc.connection != "" {
-				f.Connection["spec"].(map[string]any)["defaultDriftPolicy"] = tc.connection
-			}
-			f.Policy["status"].(map[string]any)["comparison"].(map[string]any)["effectiveDriftPolicy"] = tc.mode
-			reads := policyReads(f.Policy, f.Connection, f.Policy)
-			raw := runConfig(t, 0, reads, "check", "policy/app-read", "--connection", "handoff", "--require", "match", "-o", "json")
-			r := decodeReport[checkReport](t, raw, "config check", 0)
-			if r.Policy == nil || string(r.Policy.Mode) != tc.mode || string(r.Policy.ModeSource) != tc.source ||
-				r.Policy.DeletionPolicy != "Delete" || (len(r.Findings) == 1) != tc.warn {
-				t.Fatalf("unexpected policy mode or deletion warning: %s", raw)
-			}
-			if tc.warn {
-				if r.Findings[0].RuleID != "KBAO-CONFIG-006" {
-					t.Fatalf("unexpected finding: %+v", r.Findings)
-				}
-				output := runConfig(t, 2, reads, "doctor", "policy/app-read", "--connection", "handoff", "-v")
-				if !strings.Contains(output, "spec.deletionPolicy") || !strings.Contains(output, "deletion of the remote policy") {
-					t.Fatal(output)
-				}
-			}
-		})
+		}
+		if tc.defaultMode != "" {
+			f.Connection["spec"].(map[string]any)["defaultDriftPolicy"] = tc.defaultMode
+		}
+		r := runPolicyCheck(t, 3, policyReads(f.Policy, f.Connection, f.Policy))
+		if r.Established == nil || *r.Established || r.Policy == nil || tc.mode == "" && r.Policy.Mode != "" {
+			t.Fatalf("unsafe mode or retention: %+v", r.Policy)
+		}
 	}
 }
 
@@ -234,6 +221,54 @@ func TestConfigCompletionListsOnlyTheRequestedKind(t *testing.T) {
 		if code := execute(t.Context(), "kubectl-kubebao", args, &out, &stderr); code != 0 ||
 			strings.TrimSpace(out.String()) != tc.want+"\n:4" || count.Load() != before+1 {
 			t.Fatalf("completion %v: %s %s", tc.args, &out, &stderr)
+		}
+	}
+}
+
+func TestInitialAbsenceAndPinnedDeletion(t *testing.T) {
+	t.Parallel()
+	f := loadConfigFixture(t, "compare")
+	inventory := inventoryFile(t, f.Inventory)
+	for _, args := range [][]string{
+		{"status", "policy/app-read", "--connection", "handoff"},
+		{"doctor", "policy/app-read", "--connection", "handoff"},
+		{"check", "policy/app-read", "--connection", "handoff", "--require", "match", "--wait"},
+		{"adoption", "compare", "--inventory", inventory},
+		{"adoption", "verify", "--inventory", inventory, "--mode", "Observe"},
+	} {
+		for _, tc := range []struct {
+			name      string
+			reads     []configResponse
+			code      int
+			reason    string
+			discovery string
+		}{
+			{"initial", []configResponse{{policyGET, http.StatusNotFound}}, 1, "policy_not_found", "policies"},
+			{
+				"missing binding",
+				[]configResponse{{policyGET, f.Policy}, {connectionGET, http.StatusNotFound}},
+				3, "connection_not_found", "connections",
+			},
+			{"confirmation", policyReads(f.Policy, f.Connection, http.StatusNotFound), 3, "confirmation_deleted", "policies"},
+		} {
+			t.Run(args[0]+"/"+args[1]+"/"+tc.name, func(t *testing.T) {
+				raw := runConfig(t, tc.code, tc.reads, append(args, "-o", "json")...)
+				var r configReport
+				if err := json.Unmarshal([]byte(raw), &r); err != nil || r.SchemaVersion != "v1" || r.ExitCode != tc.code ||
+					r.Reason != tc.reason || (r.Target.UID == "") != (tc.code == 1) || (r.ResultCode == "not_found") != (tc.code == 1) {
+					t.Fatal(raw)
+				}
+				text := runConfig(t, tc.code, tc.reads, args...)
+				if !strings.Contains(text, "kubectl kubebao config list "+tc.discovery+" -n platform") || strings.Contains(text, "✓") {
+					t.Fatal(text)
+				}
+			})
+		}
+	}
+	for _, verb := range []string{"status", "doctor"} {
+		raw := runConfig(t, 1, []configResponse{{connectionGET, http.StatusNotFound}}, verb, "connection/handoff", "-o", "json")
+		if r := decodeReport[configReport](t, raw, "config "+verb, 1); r.Reason != "connection_not_found" || r.ResultCode != "not_found" {
+			t.Fatal(raw)
 		}
 	}
 }
