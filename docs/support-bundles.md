@@ -22,7 +22,8 @@ Collection has the same candidate, page, byte, and duration bounds as `doctor`. 
 then allows up to ten seconds to finalize already captured evidence. A forced process termination can prevent cleanup
 or publication.
 
-Live `doctor` and offline `doctor --bundle` report the same `restoreTest` summary from captured backup status. The comparison
+Live `doctor` and offline `doctor --bundle` report the same `restoreTest` summary from captured backup status. The
+comparison
 uses the latest backup and the last completed restore test as of collection. It has no effect on findings or exit codes.
 
 ## Contents and disclosure scope
@@ -53,7 +54,8 @@ The current collector covers the target cluster and bounded StatefulSet, Pod, an
 retains admitted candidates, including foreign and unconfirmed candidates, so collection counts and offline association
 checks remain reproducible. StatefulSet and Pod reads use the cluster selector; restore candidates come from a bounded
 namespace LIST. Labels select candidates and do not prove ownership. The bundle can therefore include names, UIDs, and
-approved operational fields for candidates that do not belong to the selected cluster. It contains no raw namespace dump.
+approved operational fields for candidates that do not belong to the selected cluster. It contains no raw namespace
+dump.
 
 Projection excludes raw ConfigMap contents, container arguments, literal environment values, arbitrary annotations,
 authentication references, self-init payloads, and provider messages. Logs are not implemented, and no `logs/` directory
@@ -92,7 +94,8 @@ reference time. It recomputes findings and coverage; it does not trust `summary.
 With the same CLI build, equivalent live and offline inputs produce the same findings and coverage.
 
 The report describes the captured cluster state. It does not establish the current state. Text identifies offline
-analysis and captured times. JSON uses `source: "bundle"`. Kubernetes flags, a cluster name, and `--max-backup-age` cannot
+analysis and captured times. JSON uses `source: "bundle"`. Kubernetes flags, a cluster name, and `--max-backup-age`
+cannot
 be combined with `--bundle`. Output and failure-threshold options remain available. Doctor retains its usual exit codes,
 including `2` for findings and `3` for incomplete collection or evaluation.
 
@@ -115,7 +118,8 @@ The reader opens a regular file, reads it without extracting entries, and enforc
 | JSON nesting | 64 levels |
 
 The reader rejects unexpected paths, duplicate entries, links, non-regular entries, PAX extensions, missing files,
-invalid gzip checksums, concatenated gzip streams, trailing nonzero tar data, invalid UTF-8, duplicate JSON keys, unknown
+invalid gzip checksums, concatenated gzip streams, trailing nonzero tar data, invalid UTF-8, duplicate JSON keys,
+unknown
 JSON fields in the manifest or capture, mismatched target identity, and unsupported versions. These checks validate
 format and internal consistency. They do not authenticate the bundle's source.
 

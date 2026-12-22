@@ -41,7 +41,8 @@ The CLI resolves the named cluster with status collection, then declares these s
 The shared client verifies controller references and reserved UID metadata. Names and labels identify candidates only.
 Pod membership requires the exact StatefulSet UID and a confirmed parent chain. A proven foreign chain is excluded from
 target findings and population; conflicting or unconfirmed candidates limit coverage. Restore binding requires target
-UID, execution target UID, or a request-UID-bound restore origin. A hold, operation ID, target name, or creation time alone
+UID, execution target UID, or a request-UID-bound restore origin. A hold, operation ID, target name, or creation time
+alone
 does not prove ownership. Native recovery is unsupported. A migrated object is a separate group and UID; migration
 annotations do not establish cross-group identity or restore association.
 
@@ -142,13 +143,16 @@ Incomplete diagnosis takes precedence over findings. Reports go to standard outp
 a short message to standard error. Exit code `1` prefixes it with `Error:`; findings and incomplete results do not.
 Resource names and approved operational metadata remain in the evidence.
 
-Text output starts with a verdict, severity counts, and rule coverage counts. Info findings count as notes. Findings are ordered by severity. Each
+Text output starts with a verdict, severity counts, and rule coverage counts. Info findings count as notes. Findings are
+ordered by severity. Each
 shows the rule's check name and ID, the shared summary, and the suggested check. Live diagnosis adds a read-only
 `kubectl describe` command for the first referenced resource. Commands retain the local kubeconfig selection and quote
 arguments for POSIX shells. Offline diagnosis omits executable commands because captured context names cannot select a
-trusted local connection. Condition findings are titled by condition type; live diagnosis suggests a `kubectl get` with a
+trusted local connection. Condition findings are titled by condition type; live diagnosis suggests a `kubectl get` with
+a
 JSONPath that prints only that condition, including the operator's message, which kubebao does not project. Rules
-without enough evidence are listed with the reasons; condition gaps name each `Unknown` or unacknowledged condition. A resource tree shows the
+without enough evidence are listed with the reasons; condition gaps name each `Unknown` or unacknowledged condition. A
+resource tree shows the
 cluster, its StatefulSets, their Pods, and restores. Placement follows recorded owner UIDs only; names and labels never
 place a node. Offline reports have no tree because legacy related-resource projections are absent. `--verbose` adds
 evidence references, container states, unverified candidates, every collection step, and a rule coverage table.

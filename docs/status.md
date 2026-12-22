@@ -34,21 +34,24 @@ before a restart. Either can be missing. A finding or a gap in rule coverage alo
 interpretation limits. Provider messages are excluded from text, verbose, and JSON output. Message fields
 remain empty for layout compatibility. A separate local-text projection policy is not implemented.
 
-Text output starts with a verdict derived from the attention entries: no issues reported, needs attention, or checks that
+Text output starts with a verdict derived from the attention entries: no issues reported, needs attention, or checks
+that
 lack evidence. Info attention entries are listed as notes and do not change the verdict. Attention entries carry a
 `severity` in JSON. It never reports health that the operator did not report. Values follow in Cluster, Controls, and
 Operations sections. The default view omits optional fields that the operator does not report, such as an absent
 restore hold or operation lock; `--verbose` shows every field, a conditions table, and the collection steps.
 Timestamps show their age relative to collection time.
 
-Normalized evidence distinguishes missing values from malformed values. The inspected adapter can interpret documented zero
+Normalized evidence distinguishes missing values from malformed values. The inspected adapter can interpret documented
+zero
 omission for ready replicas after current resource acknowledgement. An omitted backup failure counter is implied zero
 only when the recorded success is at or after the last attempt; otherwise it remains unknown.
 A matching resource generation does not acknowledge every condition. Missing, stale, and inconsistent condition
 acknowledgement cannot establish a current finding. Collection time and transition time are separate; neither proves a
 recent operator heartbeat. Service-registration labels are not independent health probes.
 
-Status reads no Pods, StatefulSets, Jobs, Events, or restore requests. Maintenance is requested configuration; annotation
+Status reads no Pods, StatefulSets, Jobs, Events, or restore requests. Maintenance is requested configuration;
+annotation
 propagation stays `not_collected`. A restore hold is a restriction. Legacy `status.restore` fields do not establish
 current restore progress.
 
@@ -101,12 +104,14 @@ actual collection outcomes. Display projections are mappings; diagnostic rules d
 codes exist only in command envelopes, outside normalized evidence and pure analysis.
 
 Collection steps retain the legacy `collected` label for successful reads. Bounded failures use outcomes such as
-`denied`, `timeout`, `cancelled`, `invalid`, `partial`, `limit_reached`, and `repeated_continue_token`. HTTP 401 and 403 both
+`denied`, `timeout`, `cancelled`, `invalid`, `partial`, `limit_reached`, and `repeated_continue_token`. HTTP 401 and 403
+both
 map to normalized `denied`. Missing targets and unavailable APIs remain distinct. Normalized collection records use
 the shared library's outcome names and retain scope and interval details.
 
 - `0`: collection completed, including unhealthy or uncertain operator state.
-- `1`: invalid input, configuration or output failure, missing target, ambiguous discovery, or unsupported API-group selection.
+-  `1`: invalid input, configuration or output failure, missing target, ambiguous discovery, or unsupported API-group
+  selection.
 - `3`: collection is incomplete, the selected UID disappeared or changed, or a resource cannot be projected.
 
 Reports go to standard output. A nonzero result also writes a short result message to standard error; exit code `1`
@@ -115,7 +120,8 @@ kubeconfig failures produce no status report. Version output has a separate JSON
 
 ## List clusters
 
-`kubebao cluster list` lists OpenBaoClusters in the selected namespace. `--all-namespaces` (`-A`) lists every namespace. The
+`kubebao cluster list` lists OpenBaoClusters in the selected namespace. `--all-namespaces` (`-A`) lists every namespace.
+The
 command uses the same API selection as status, then one bounded LIST of at most 1,000 clusters in 16 pages. Each listed
 cluster uses the same rules as `kubebao cluster status`. The `ATTENTION` column shows issues and evidence gaps.
 A dash means neither was reported. Use status or JSON for informational findings such as the etcd encryption
@@ -146,5 +152,6 @@ Status requires named-resource `get` on `openbaoclusters` in the selected API gr
 or OpenBao/cloud API access. Watch mode uses the same permissions as one read.
 
 When normalized input fails validation, JSON includes an optional `validationPath`, and text identifies that field.
-The rejected normalized capture is omitted. Source values and provider errors are not included in the validation message.
+The rejected normalized capture is omitted. Source values and provider errors are not included in the validation
+message.
 HTTP 410 and 429 remain distinct shared `expired` and `rate_limited` outcomes; they produce incomplete status results.

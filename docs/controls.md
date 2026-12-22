@@ -52,7 +52,8 @@ from a failed JSON Patch test after a concurrent change. Run `kubebao cluster st
 the same context and API group to inspect the target. Review the UID, resource version, and generation with the
 platform owner before deciding on another request. The CLI never refreshes a stale plan and resubmits it.
 
-`--dry-run` sends `dryRun=All` to the API server. `dry_run_accepted` describes a hypothetical result and does not establish
+`--dry-run` sends `dryRun=All` to the API server. `dry_run_accepted` describes a hypothetical result and does not
+establish
 that configuration persisted. It cannot be combined with `--wait` or `--request-file`.
 
 `accepted` means the API returned the requested value for the bound target. It does not establish that the operator
@@ -95,7 +96,8 @@ cannot establish convergence.
 
 JSON includes the typed restart `plan`, the original `submission`, and optional `assessment` and `assessmentPolicy`.
 `configured` records the requested cluster marker; `operatorObserved` records current workload convergence. Text prints
-these as the submission, "Marker configured", and "Rollout converged". An `unknown` submission remains `unknown` even when a later read
+these as the submission, "Marker configured", and "Rollout converged". An `unknown` submission remains `unknown` even
+when a later read
 confirms convergence. The marker is generated once and is never refreshed or resubmitted during waiting.
 
 Observed convergence does not attribute Pod replacement to this request or prove serving health, Raft quorum, or
@@ -199,7 +201,8 @@ change to this request or prove that another operation has stopped.
 
 Controls require named-resource `get` and `patch` on `openbaoclusters` in the selected API group and namespace, plus
 access to its discovery endpoint. Automatic selection reads both declared discovery endpoints and requires an
-unambiguous result. Maintenance and restart waits also need namespace `list` on StatefulSets and Pods. Pause and resume waits need
+unambiguous result. Maintenance and restart waits also need namespace `list` on StatefulSets and Pods. Pause and resume
+waits need
 only the named cluster read. `observe` requires only these reads; it does not require `patch`. Its saved API group
 skips discovery. No Secret, Pod log or exec, OpenBao, or cloud API access is added.
 
