@@ -9,8 +9,8 @@ If a Pod condition omits it, readiness coverage remains incomplete.
 
 ## Shared client
 
-The CLI pins shared client version `v0.2.1-0.20261222172123-3812c12a5d5f`, commit
-`3812c12a5d5f7715a7249a8192186d4e2409303c`, in `go.mod`. The client defines the typed evidence model,
+The CLI pins shared client version `v0.2.1-0.20261222190607-f623f7288fdc`, commit
+`f623f7288fdcdd9d54b082191a5ebe34f25215f1`, in `go.mod`. The client defines the typed evidence model,
 API projections, guarded control plans, and diagnostic rules. Evidence and diagnostic policies have no
 separate version numbers. The CLI keeps command JSON at `schemaVersion: "v1"` through presentation
 mappings. Support bundles use one format marker.
