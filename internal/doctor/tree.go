@@ -46,9 +46,7 @@ func ownershipTree(snapshot evidence.Snapshot, verbose bool) string {
 		}
 		root.Children = append(root.Children, render.Node{Label: label})
 	}
-	if len(root.Children) == 0 {
-		root.Children = append(root.Children, render.Node{Label: render.Faint("no owned StatefulSets, Pods, or restores observed")})
-	}
+	addCollectionGaps(&root, snapshot)
 	if verbose && len(related.Omissions) > 0 {
 		omitted := render.Node{Label: render.Paint(render.Unknown, "Unverified candidates") + "  " +
 			render.Faint("matched by label or name; ownership not confirmed")}
@@ -158,4 +156,20 @@ func restoreState(restore evidence.Restore) string {
 		parts = append(parts, "stage "+restore.ExecutionStage)
 	}
 	return strings.Join(parts, " · ")
+}
+
+func addCollectionGaps(root *render.Node, snapshot evidence.Snapshot) {
+	for _, step := range snapshot.Collection {
+		if step.Action != "list" || step.Outcome == "collected" {
+			continue
+		}
+		label := step.Resource + " · " + render.CollectionOutcome(step.Outcome)
+		root.Children = append(root.Children, render.Node{Label: render.Paint(render.Unknown, label)})
+	}
+	if len(root.Children) == 0 && snapshot.ResultCode != "completed" {
+		root.Children = append(root.Children, render.Node{Label: render.Paint(render.Unknown, "Resource coverage incomplete")})
+	}
+	if len(root.Children) == 0 {
+		root.Children = append(root.Children, render.Node{Label: render.Faint("no owned StatefulSets, Pods, or restores observed")})
+	}
 }

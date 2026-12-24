@@ -173,3 +173,37 @@ func TestDoctorIncompleteEvaluationPrecedesConfirmedFindings(t *testing.T) {
 		t.Fatal("process code entered canonical evidence")
 	}
 }
+
+func TestDeniedChildrenDoNotChangeClusterAvailability(t *testing.T) {
+	t.Parallel()
+	server := doctorServer(t, true, true)
+	cfg := statusConfig(t, server.URL)
+	for _, exe := range []string{"kubebao", "kubectl-kubebao"} {
+		for _, tc := range []struct {
+			verb string
+			exit int
+			want string
+		}{
+			{"status", 0, "Available"},
+			{"doctor", 3, "Diagnosis incomplete"},
+			{"check", 0, "Satisfied · available"},
+		} {
+			args := []string{"cluster", tc.verb, "prod", "--kubeconfig", cfg, "--api-group", "openbao.org"}
+			if tc.verb == "check" {
+				args = append(args, "--require", "available")
+			}
+			var out, stderr bytes.Buffer
+			code := execute(t.Context(), exe, args, &out, &stderr)
+			text := out.String()
+			if code != tc.exit || !strings.Contains(text, tc.want) || strings.Contains(text+stderr.String(), "PRIVATE_CANARY") {
+				t.Fatalf("%s %s: exit %d: %s %s", exe, tc.verb, code, text, &stderr)
+			}
+			if tc.verb == "doctor" && (!strings.Contains(text, "pods · permission denied") || strings.Contains(text, "No problems found")) {
+				t.Fatal(text)
+			}
+			if tc.verb == "check" && strings.Contains(text, "cluster status") {
+				t.Fatal(text)
+			}
+		}
+	}
+}

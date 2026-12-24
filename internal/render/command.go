@@ -85,3 +85,16 @@ func shellQuote(value string) string {
 	}
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
+
+// ListAccessHint keeps a denied namespace read distinct from an empty list.
+func ListAccessHint(steps []evidence.Step, all bool) string {
+	for _, step := range steps {
+		if step.Action == "list" && step.Outcome == "denied" {
+			if all {
+				return "  Select an authorized namespace with -n NAME instead of -A.\n"
+			}
+			return "  Check the namespace with -n NAME or ask the administrator for list access.\n"
+		}
+	}
+	return ""
+}

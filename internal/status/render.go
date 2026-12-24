@@ -78,7 +78,7 @@ func writeVerdict(b *strings.Builder, report evidence.Snapshot, options TextOpti
 	case len(issues) > 0:
 		tone, label = render.Warn, "Needs attention"
 	case len(gaps) > 0 || options.Incomplete:
-		tone, label = render.Unknown, "No issues reported, but some checks lack evidence"
+		tone, label = render.Unknown, "Status incomplete · some checks lack evidence"
 	}
 	b.WriteString("\n" + render.Status(tone, label) + "\n")
 	for _, item := range append(issues, notes...) {

@@ -26,15 +26,20 @@ type policyVerification struct {
 }
 
 type configFacts struct {
-	APIVersion    string            `json:"apiVersion,omitempty"`
-	ReferenceTime *time.Time        `json:"referenceTime,omitempty"`
-	MaxAge        string            `json:"maxAge,omitempty"`
-	Policy        *policyStatus     `json:"policy,omitempty"`
-	Connection    *connectionStatus `json:"connection,omitempty"`
-	Comparison    *configComparison `json:"comparison,omitempty"`
+	FirstHoldReason shared.EnforcementReason `json:"firstHoldReason,omitempty"`
+	Established     *bool                    `json:"established,omitempty"`
+	APIVersion      string                   `json:"apiVersion,omitempty"`
+	ReferenceTime   *time.Time               `json:"referenceTime,omitempty"`
+	MaxAge          string                   `json:"maxAge,omitempty"`
+	Policy          *policyStatus            `json:"policy,omitempty"`
+	Connection      *connectionStatus        `json:"connection,omitempty"`
+	Comparison      *configComparison        `json:"comparison,omitempty"`
 }
 
 type configStatus struct {
+	Problem              *shared.ConfigProblem     `json:"problem,omitempty"`
+	Stalled              shared.ConditionStatus    `json:"stalled,omitempty"`
+	StalledGeneration    *int64                    `json:"stalledGeneration,omitempty"`
 	MissingEvidence      []string                  `json:"missingEvidence"`
 	Attention            []string                  `json:"attention"`
 	Name                 string                    `json:"name"`
@@ -49,6 +54,7 @@ type configStatus struct {
 	ReadyGenerationState shared.GenerationState    `json:"readyGenerationState"`
 	CollectedAt          *time.Time                `json:"collectedAt,omitempty"`
 	LastSyncTime         *time.Time                `json:"lastSyncTime,omitempty"`
+	LastSyncAgeSeconds   *int64                    `json:"lastSyncAgeSeconds,omitempty"`
 	Freshness            shared.Freshness          `json:"freshness"`
 	Paused               bool                      `json:"paused"`
 	Deleting             bool                      `json:"deleting"`
@@ -57,6 +63,11 @@ type configStatus struct {
 }
 
 type policyStatus struct {
+	EnforcementIssue  shared.EnforcementIssue  `json:"enforcementIssue,omitempty"`
+	InitialSyncPolicy shared.InitialSyncPolicy `json:"initialSyncPolicy,omitempty"`
+	Enforcement       *enforcementReport       `json:"enforcement,omitempty"`
+	ReadStartedAt     *time.Time               `json:"readStartedAt,omitempty"`
+	LastWrite         *shared.PolicyWrite      `json:"lastWrite,omitempty"`
 	configStatus
 	ConnectionName   string             `json:"connectionName"`
 	Path             string             `json:"path"`
@@ -88,7 +99,13 @@ func configResourceStatus(r shared.ConfigResource, i diagnose.ConfigInspection) 
 	for _, finding := range i.Findings {
 		attention = append(attention, string(finding.Rule))
 	}
+	var seconds *int64
+	if i.ObservationAge != nil {
+		seconds = new(int64(*i.ObservationAge / time.Second))
+	}
 	return configStatus{
+		LastSyncAgeSeconds: seconds,
+		Problem:            i.Problem, Stalled: r.Stalled, StalledGeneration: r.StalledGeneration.Value,
 		Attention: attention, MissingEvidence: i.Missing,
 		Name: r.Reference.Identity.Name, Namespace: r.Reference.Identity.Namespace, UID: r.Reference.Identity.UID,
 		Generation: r.Generation.Value, ObservedGeneration: r.ObservedGeneration.Value,
@@ -101,6 +118,8 @@ func configResourceStatus(r shared.ConfigResource, i diagnose.ConfigInspection) 
 
 func projectConfigPolicy(p shared.ConfigPolicy, i diagnose.ConfigInspection) policyStatus {
 	return policyStatus{
+		EnforcementIssue: p.EnforcementIssue, InitialSyncPolicy: p.InitialSyncPolicy, Enforcement: projectEnforcement(p.Enforcement),
+		ReadStartedAt: p.ReadStartedAt.Value, LastWrite: p.LastWrite,
 		configStatus: configResourceStatus(p.ConfigResource, i), ConnectionName: p.ConnectionName,
 		Path: shared.PolicyPath(p.PolicyName), OpenBaoNamespace: p.OpenBaoNamespace,
 		DriftPolicy: p.DriftPolicy, DeletionPolicy: p.DeletionPolicy,
@@ -158,7 +177,12 @@ func inspectConfig(command string, s collect.ConfigSnapshot, options diagnose.Co
 	if len(s.Input.Policy.Observations) == 1 {
 		policy := s.Input.Policy.Observations[0]
 		if len(s.Input.Confirm.Observations) == 1 && s.ResultCode == "completed" {
+			first := policy.Enforcement
 			policy = s.Input.Confirm.Observations[0]
+			if first != nil && first.State == shared.EnforcementHeld &&
+				(policy.Enforcement == nil || first.Reason != policy.Enforcement.Reason) {
+				r.FirstHoldReason = first.Reason
+			}
 		}
 		inspection := diagnose.InspectPolicy(policy, selected, options)
 		status := projectConfigPolicy(policy, inspection)
@@ -178,10 +202,16 @@ func adoptionReport(
 ) configReport {
 	r := inspectConfig(command, s, options)
 	r.ExpectedMode = options.ExpectedMode
-	r.ResultCode, r.Reason, r.ExitCode = string(assessment.State), assessment.Reason, 3
+	r.Established = new(assessment.Established)
 	if !s.Input.Inventory.ExportedAt.IsZero() {
 		r.Inventory = &s.Input.Inventory
 	}
+	// Preserve the collection result for an absent initial target. A failed
+	// binding or confirmation still belongs to the selected policy assessment.
+	if r.ResultCode == "not_found" {
+		return r
+	}
+	r.ResultCode, r.Reason, r.ExitCode = string(assessment.State), assessment.Reason, 3
 	switch assessment.State {
 	case diagnose.ConfigMatching:
 		r.ExitCode = 0
@@ -193,11 +223,45 @@ func adoptionReport(
 	return r
 }
 
+type configExclusion struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Reason    string `json:"reason"`
+}
+
+func exclusions(rows []shared.ConfigRejection) []configExclusion {
+	var result []configExclusion
+	for _, row := range rows {
+		id := row.Reference.Identity
+		result = append(result, configExclusion{Namespace: id.Namespace, Name: id.Name, Reason: string(row.Reason)})
+	}
+	return result
+}
+
+// The v1 reason describes a difference. It does not imply a write in Observe.
+func configV1Reason(reason string) string {
+	if reason == "observe_drift" {
+		return "write_pending"
+	}
+	return reason
+}
+
+func (r configReport) v1() configReport {
+	r.Reason = configV1Reason(r.Reason)
+	if r.Verification != nil {
+		v := *r.Verification
+		v.Reason = configV1Reason(v.Reason)
+		r.Verification = &v
+	}
+	return r
+}
+
 type configDependents struct {
-	Confirmed  []policyStatus `json:"confirmed"`
-	Unverified []policyStatus `json:"unverified"`
-	Complete   bool           `json:"complete"`
-	Reason     string         `json:"reason,omitempty"`
+	Excluded   []configExclusion `json:"excluded,omitempty"`
+	Confirmed  []policyStatus    `json:"confirmed"`
+	Unverified []policyStatus    `json:"unverified"`
+	Complete   bool              `json:"complete"`
+	Reason     string            `json:"reason,omitempty"`
 }
 
 func (r *configReport) dependents(s collect.ConfigSnapshot, options diagnose.ConfigOptions) {
@@ -207,7 +271,11 @@ func (r *configReport) dependents(s collect.ConfigSnapshot, options diagnose.Con
 	connection := s.Input.Connection.Observations[0]
 	group := diagnose.PolicyDependents(connection, s.Policies)
 	r.Dependents = &configDependents{
-		Confirmed: []policyStatus{}, Unverified: []policyStatus{}, Complete: group.Complete, Reason: group.Reason,
+		Excluded:   exclusions(group.Rejections),
+		Confirmed:  []policyStatus{},
+		Unverified: []policyStatus{},
+		Complete:   group.Complete,
+		Reason:     group.Reason,
 	}
 	for _, policy := range group.Confirmed {
 		inspection := diagnose.InspectPolicy(policy, &connection, options)

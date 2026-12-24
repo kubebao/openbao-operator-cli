@@ -35,7 +35,7 @@ func newConfigInventory(info buildinfo.Info, term *terminal, kind collect.Config
 		Use: plural, Short: "List namespaced " + plural + " and their last reported sync",
 		Long: "List " + plural + " in one namespace or across namespaces with -A. This reads only " + string(kind) + " objects.\n" +
 			"The result shows operator reports. Use a named check to verify a policy comparison.",
-		Example: "  kubebao config list " + plural + " -n payments\n  kubebao config list " + plural + " -A -o json",
+		Example: "  kubebao config list " + plural + " -n platform-config\n  kubebao config list " + plural + " -A -o json",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			if err := display.validate(); err != nil {
@@ -61,6 +61,7 @@ func newConfigInventory(info buildinfo.Info, term *terminal, kind collect.Config
 
 type configListReport struct {
 	envelope
+	Excluded      []configExclusion   `json:"excluded,omitempty"`
 	AllNamespaces bool                `json:"allNamespaces"`
 	MaxAge        string              `json:"maxAge"`
 	Policies      *[]policyStatus     `json:"policies,omitempty"`
@@ -71,6 +72,7 @@ func configListReportFor(command string, s collect.ConfigSnapshot, all bool, max
 	options := diagnose.ConfigOptions{ReferenceTime: s.CompletedAt, MaxAge: maxAge}
 	report := configListReport{envelope: configEnvelope(command, s), AllNamespaces: all, MaxAge: maxAge.String()}
 	if s.Kind == collect.Policy {
+		report.Excluded = exclusions(s.Policies.Collection.Rejections)
 		policies := make([]policyStatus, 0, len(s.Policies.Observations))
 		for _, policy := range s.Policies.Observations {
 			inspection := diagnose.InspectPolicy(policy, nil, options)
@@ -81,6 +83,7 @@ func configListReportFor(command string, s collect.ConfigSnapshot, all bool, max
 		slices.SortFunc(policies, func(a, b policyStatus) int { return configOrder(a.configStatus, b.configStatus) })
 		report.Policies = &policies
 	} else {
+		report.Excluded = exclusions(s.Connections.Collection.Rejections)
 		connections := make([]connectionStatus, 0, len(s.Connections.Observations))
 		for _, connection := range s.Connections.Observations {
 			inspection := diagnose.InspectConnection(connection, options)
@@ -117,7 +120,7 @@ func (r configListReport) text(verbose bool, width int) string {
 		scope = "all namespaces"
 	}
 	var b strings.Builder
-	b.WriteString(render.Bold(r.Target.Kind) + "  " + render.Faint(scope+" · context "+r.Target.Context+" · "+r.Target.APIGroup) + "\n\n")
+	b.WriteString(configHeading(r.Target, scope, width) + "\n\n")
 	if r.ExitCode != 0 {
 		b.WriteString(render.Status(render.Unknown, "Incomplete list · "+render.Humanize(r.Reason)) + "\n")
 	}
@@ -130,12 +133,13 @@ func (r configListReport) text(verbose bool, width int) string {
 	}
 	var rows [][]string
 	var next string
-	add := func(kind string, s configStatus, attention string) {
+	var selectedIssue bool
+	add := func(kind string, s configStatus, mode, attention string) {
 		row := []string{
 			s.Name,
 			firstNonEmpty(string(s.Ready), "Unknown"),
-			syncAge(s, r.CompletedAt),
-			firstNonEmpty(string(s.Mode), "?"),
+			syncAge(s),
+			mode,
 			attention,
 		}
 		if r.AllNamespaces {
@@ -145,38 +149,72 @@ func (r configListReport) text(verbose bool, width int) string {
 			row = append(row, numberOrUnknown(s.Generation), s.UID)
 		}
 		rows = append(rows, row)
-		if len(rows) == 1 {
+		if len(rows) == 1 || (!selectedIssue && attention != "—") {
+			selectedIssue = attention != "—"
 			target := r.Target.Target
 			target.Namespace = s.Namespace
-			next = render.ConfigCommand(target, "status", kind+"/"+s.Name, "")
+			var flags []string
+			if r.MaxAge != defaultMaxAge.String() {
+				flags = []string{"--max-age", r.MaxAge}
+			}
+			next = render.ConfigCommand(target, "status", kind+"/"+s.Name, "", flags...)
 		}
 	}
 	if r.Policies != nil {
 		for _, policy := range *r.Policies {
-			add("policy", policy.configStatus, configAttention(policy.configStatus))
+			mode := firstNonEmpty(string(policy.Mode), "?")
+			add("policy", policy.configStatus, mode, policy.listAttention())
 		}
 	} else {
 		for _, connection := range *r.Connections {
-			add("connection", connection.configStatus, configAttention(connection.configStatus))
+			add(
+				"connection",
+				connection.configStatus,
+				firstNonEmpty(string(connection.Mode), "?"),
+				configAttention(connection.configStatus),
+			)
 		}
 	}
 	if len(rows) == 0 && r.ExitCode == 0 {
 		b.WriteString("  No " + r.Target.Kind + " objects found.\n")
 	}
 	b.WriteString(render.Inventory(header, rows, "  ", width))
-	b.WriteString(render.CollectionTable(r.Collection, verbose, "  "))
-	if r.Policies != nil && len(rows) > 0 {
-		b.WriteString("  Connections were not read. Inherited modes require a named connection.\n")
+	writeExclusions(&b, r.Excluded, width)
+	b.WriteString(render.CollectionInventory(r.Collection, verbose, "  ", width))
+	if hint := render.ListAccessHint(r.Collection, r.AllNamespaces); hint != "" {
+		b.WriteString(render.Wrap(strings.TrimSpace(hint), width, "  ") + "\n")
 	}
-	b.WriteString("\n" + render.NextCommand("Inspect a reported resource", next, "  "))
+	if r.Policies != nil && len(rows) > 0 {
+		b.WriteString(render.Wrap("Connections were not read. This list cannot verify enforcement.", width, "  ") + "\n")
+	}
+	if selectedIssue || r.ExitCode == 0 {
+		b.WriteString("\n" + render.NextCommand("Inspect a reported resource", next, "  "))
+	}
 	return b.String()
 }
 
-func syncAge(s configStatus, at time.Time) string {
-	if s.LastSyncTime == nil || s.LastSyncTime.After(at) {
+func (p policyStatus) listAttention() string {
+	if e := p.Enforcement; e != nil && e.State == shared.EnforcementHeld {
+		return "Held · " + string(e.Reason)
+	}
+	return configAttention(p.configStatus)
+}
+
+func writeExclusions(b *strings.Builder, rows []configExclusion, width int) {
+	if len(rows) == 0 {
+		return
+	}
+	b.WriteString(render.Wrap("Excluded rows · review unsupported declarations with the resource owner", width, "  ") + "\n")
+	for _, row := range rows {
+		b.WriteString(render.Indent(render.Parts(width-4, row.Namespace+"/"+row.Name, render.Humanize(row.Reason)), "    ") + "\n")
+	}
+}
+
+func syncAge(s configStatus) string {
+	if s.LastSyncAgeSeconds == nil {
 		return "unknown"
 	}
-	return render.Duration(at.Sub(*s.LastSyncTime)) + " ago"
+	return render.Duration(time.Duration(*s.LastSyncAgeSeconds)*time.Second) + " ago"
 }
 
 func configAttention(s configStatus) string {

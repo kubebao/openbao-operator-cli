@@ -91,6 +91,11 @@ func CollectionProblem(outcome string) bool {
 
 // CollectionTable renders read steps. With all false, only problem steps appear.
 func CollectionTable(steps []evidence.Step, all bool, indent string) string {
+	return CollectionInventory(steps, all, indent, 0)
+}
+
+// CollectionInventory stacks the collection steps if their table exceeds width.
+func CollectionInventory(steps []evidence.Step, all bool, indent string, width int) string {
 	rows := [][]string{}
 	for _, step := range steps {
 		if !all && !CollectionProblem(step.Outcome) {
@@ -102,7 +107,15 @@ func CollectionTable(steps []evidence.Step, all bool, indent string) string {
 			Symbol(CollectionTone(step.Outcome)) + " " + CollectionOutcome(step.Outcome),
 		})
 	}
-	return Table([]string{"RESOURCE", "ACTION", "RESULT"}, rows, indent)
+	table := Table([]string{"RESOURCE", "ACTION", "RESULT"}, rows, indent)
+	if width <= 0 || Width(table) <= width {
+		return table
+	}
+	var b strings.Builder
+	for _, row := range rows {
+		b.WriteString(Indent(Parts(width-Width(indent), row...), indent) + "\n")
+	}
+	return b.String()
 }
 
 // Resource names a resource type with its API group, using "core" for the empty group.

@@ -30,10 +30,10 @@ func relatedObject(t *testing.T, content string) unstructured.Unstructured {
 func setFixture(t *testing.T, uid, ownerUID string) unstructured.Unstructured {
 	t.Helper()
 	return relatedObject(t, fmt.Sprintf(`{
-	"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"namespace":"security","name":"prod","uid":%q,
+	"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"namespace":"security","name":%q,"uid":%q,
 	"generation":1,"resourceVersion":"100","ownerReferences":[{"apiVersion":"openbao.org/v1alpha1","kind":"OpenBaoCluster",
 	"name":"prod","uid":%q,"controller":true}]},"spec":{"replicas":1,"template":{"spec":{"args":["SPEC_CANARY"]}}},
-	"status":{"observedGeneration":1,"readyReplicas":1}}`, uid, ownerUID))
+	"status":{"observedGeneration":1,"readyReplicas":1}}`, "prod-"+uid, uid, ownerUID))
 }
 
 func podFixture(t *testing.T, uid, ownerUID string) unstructured.Unstructured {
@@ -41,12 +41,12 @@ func podFixture(t *testing.T, uid, ownerUID string) unstructured.Unstructured {
 	return relatedObject(t, fmt.Sprintf(`{
 	"apiVersion":"v1","kind":"Pod","metadata":{"namespace":"security","name":%q,"uid":%q,"resourceVersion":"101","generation":1,
 	"annotations":{"arbitrary":"SPEC_CANARY"},"ownerReferences":[{"apiVersion":"apps/v1","kind":"StatefulSet",
-	"name":"prod","uid":%q,"controller":true}]},"spec":{"containers":[{"name":"bao","args":["SPEC_CANARY"],
+	"name":%q,"uid":%q,"controller":true}]},"spec":{"containers":[{"name":"bao","args":["SPEC_CANARY"],
 	"env":[{"name":"VALUE","value":"SPEC_CANARY"}]}]},"status":{"phase":"Running",
 	"conditions":[{"type":"Ready","status":"False","observedGeneration":1,
  "reason":"ContainersNotReady"}],"containerStatuses":[{"name":"bao",
 	"ready":false,"restartCount":2,"state":{"waiting":{"reason":"CrashLoopBackOff",
-	"message":"password=PRIVATE_VALUE"}}}]}}`, uid, uid, ownerUID))
+	"message":"password=PRIVATE_VALUE"}}}]}}`, uid, uid, "prod-"+ownerUID, ownerUID))
 }
 
 func restoreFixture(t *testing.T, uid, targetUID string) unstructured.Unstructured {
@@ -274,5 +274,16 @@ func TestDiagnosticPaginationAndLimits(t *testing.T) {
 	snapshot = collectScenario(t, relatedScenario{sets: items})
 	if snapshot.ResultCode == "completed" || len(snapshot.Related.StatefulSets) != maxCandidates {
 		t.Fatalf("candidate limit failed: %d", len(snapshot.Related.StatefulSets))
+	}
+}
+
+func TestDuplicateStatefulSetNameRejectsPage(t *testing.T) {
+	t.Parallel()
+	first := setFixture(t, "first", "fixture-cluster-uid")
+	second := setFixture(t, "second", "fixture-cluster-uid")
+	second.SetName(first.GetName())
+	snapshot := collectScenario(t, relatedScenario{sets: []unstructured.Unstructured{first, second}})
+	if snapshot.ResultCode != "incomplete" || snapshot.Collection[2].Outcome != "invalid" || len(snapshot.Related.StatefulSets) != 0 {
+		t.Fatalf("ambiguous page accepted: %+v", snapshot.Collection)
 	}
 }

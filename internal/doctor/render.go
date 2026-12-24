@@ -102,25 +102,25 @@ func writeSummary(b *strings.Builder, report Report, resultCode string) {
 			gaps++
 		}
 	}
-	incomplete := resultCode == "incomplete" || gaps > 0 || !report.Complete
-	tone, label := render.Good, "No issues found"
-	switch {
-	case counts[Error] > 0:
-		tone, label = render.Bad, strings.Join(parts, ", ")
-	case counts[Warning] > 0:
-		tone, label = render.Warn, strings.Join(parts, ", ")
-	case counts[Info] > 0:
-		label = "No problems found; " + strings.Join(parts, ", ")
-	case incomplete:
-		tone, label = render.Unknown, "No issues found in the evidence that was collected"
-	}
-	b.WriteString("\n" + render.Status(tone, label) + "\n")
+	incomplete := (resultCode != "completed" && resultCode != "findings") || gaps > 0 || !report.Complete
+	b.WriteString("\n")
 	if incomplete {
-		detail := "Diagnosis is incomplete"
+		detail := "Diagnosis incomplete"
 		if gaps > 0 {
-			detail += ": " + plural(gaps, "rule") + " could not be evaluated"
+			detail += " · " + plural(gaps, "rule") + " could not be evaluated"
 		}
 		b.WriteString(render.Status(render.Unknown, detail) + "\n")
+	}
+	if len(parts) != 0 {
+		tone := render.Info
+		if counts[Error] > 0 {
+			tone = render.Bad
+		} else if counts[Warning] > 0 {
+			tone = render.Warn
+		}
+		b.WriteString(render.Status(tone, strings.Join(parts, ", ")) + "\n")
+	} else if !incomplete {
+		b.WriteString(render.Status(render.Good, "No issues found") + "\n")
 	}
 	b.WriteString(render.Faint(coverageSummary(report.Coverage)) + "\n")
 }
