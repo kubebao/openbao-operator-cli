@@ -10,8 +10,8 @@ require (
 	github.com/kubebao/openbao-operator-client v0.2.1-0.20261222190607-f623f7288fdc
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 )
 
 require (
