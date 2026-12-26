@@ -242,8 +242,10 @@ func TestPolicyGuidanceAcrossCommands(t *testing.T) {
 	delete(denied["denied"]["status"].(map[string]any), "lastSyncTime")
 	for _, verb := range []string{"status", "doctor", "check"} {
 		args := []string{verb, "policy/app-read", "--connection", "handoff"}
+		failedTitle := "Policy blocked"
 		if verb == "check" {
 			args = append(args, "--require", "match")
+			failedTitle = "Incomplete · match"
 		}
 		for _, tc := range []struct {
 			name  string
@@ -266,7 +268,7 @@ func TestPolicyGuidanceAcrossCommands(t *testing.T) {
 					strings.Contains(text, "Enforce would") || strings.Contains(text, "write_pending") || strings.Contains(text, "✓") {
 					t.Fatal(text)
 				}
-				if tc.name == "failed request" && (!strings.Contains(text, "blocked") && !strings.Contains(text, "Blocked") ||
+				if tc.name == "failed request" && (!strings.Contains(text, failedTitle) ||
 					!strings.Contains(text, "get openbaopolicies.config.kubebao.org app-read")) {
 					t.Fatal(text)
 				}
@@ -275,6 +277,20 @@ func TestPolicyGuidanceAcrossCommands(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestPausedPolicyCheckIsIncomplete(t *testing.T) {
+	t.Parallel()
+	f := loadConfigFixture(t, "paused")
+	reads := policyReads(f.Policy, f.Connection, f.Policy)
+	r := runPolicyCheck(t, 3, reads)
+	if r.ResultCode != "incomplete" || r.Reason != "paused" {
+		t.Fatalf("unexpected paused result: %s (%s)", r.ResultCode, r.Reason)
+	}
+	text := runConfig(t, 3, reads, "check", "policy/app-read", "--connection", "handoff", "--require", "match")
+	if !strings.Contains(text, "Incomplete · match") || !strings.Contains(text, "Reconciliation paused") {
+		t.Fatal(text)
 	}
 }
 
@@ -301,12 +317,14 @@ func TestPolicyProblemAndHistoricalReceipt(t *testing.T) {
 			}
 			reads := policyReads(f.Policy, f.Connection, f.Policy)
 			r := runPolicyCheck(t, 3, reads, "--wait")
-			if r.Reason != "policy_not_ready" || r.Policy.Problem == nil || string(r.Policy.Problem.Stage) != stage ||
+			if r.ResultCode != "incomplete" || r.Reason != "policy_not_ready" ||
+				r.Policy.Problem == nil || string(r.Policy.Problem.Stage) != stage ||
 				(r.Policy.LastWrite != nil) != (stage == "Verify") || r.Comparison != nil || r.WaitResult != "stopped" {
 				t.Fatalf("lost current failure or inferred a comparison: %+v", r)
 			}
 			text := runConfig(t, 3, reads, "check", "policy/app-read", "--connection", "handoff", "--require", "match")
-			if !strings.Contains(text, "OpenBao/"+stage+"/Forbidden") || strings.Contains(text, "Kubernetes denied") ||
+			if !strings.Contains(text, "Incomplete · match") || strings.Count(text, "OpenBao/"+stage+"/Forbidden") != 1 ||
+				strings.Contains(text, "Kubernetes denied") ||
 				(stage == "Verify") != strings.Contains(text, "UID previous") {
 				t.Fatal(text)
 			}
@@ -378,5 +396,55 @@ func TestStalledPolicyCannotShowSuccess(t *testing.T) {
 	text := runConfig(t, 0, []configResponse{{policyGET, f.Policy}}, "status", "policy/app-read")
 	if strings.Contains(text, "✓") || !strings.Contains(text, "Stalled=True") {
 		t.Fatal(text)
+	}
+}
+
+func TestObserveWatchRemembersOnlyVerifiedSameGenerationMatch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                            string
+		same, gap, older, rebound, want bool
+	}{
+		{name: "earlier match", same: true, want: true},
+		{name: "new generation"},
+		{name: "incomplete sample", same: true, gap: true},
+		{name: "older sync", same: true, older: true},
+		{name: "new connection generation", same: true, rebound: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			match, drift := loadConfigFixture(t, "compare"), loadConfigFixture(t, "drift")
+			p := match.Policy
+			s := p["status"].(map[string]any)
+			when := time.Now().UTC().Add(-2 * time.Minute)
+			if tc.older {
+				when = time.Now().UTC().Add(-10 * time.Second)
+			}
+			s["lastSyncTime"] = when.Format(time.RFC3339)
+			if tc.same {
+				setConfigGeneration(p, 3)
+				decisionFixture(p, match.Connection)
+			}
+			if tc.rebound {
+				setConfigGeneration(drift.Connection, 2)
+				status := drift.Policy["status"].(map[string]any)
+				status["comparison"].(map[string]any)["connectionGeneration"] = 2
+				decisionFixture(drift.Policy, drift.Connection)
+			}
+			reads := policyReads(p, match.Connection, p)
+			if tc.gap {
+				bad := loadConfigFixture(t, "drift")
+				delete(bad.Policy["status"].(map[string]any), "enforcement")
+				reads = append(reads, policyReads(bad.Policy, bad.Connection, bad.Policy)...)
+			}
+			reads = append(reads, policyReads(drift.Policy, drift.Connection, drift.Policy)...)
+			reads = append(reads, configResponse{policyGET, http.StatusForbidden})
+			text := runConfig(t, 3, reads, "status", "policies/app-read", "--connection", "handoff", "--watch", "--poll-interval", "100ms")
+			words := strings.Join(strings.Fields(text), " ")
+			if !strings.Contains(words, "Observe does not correct drift") || !strings.Contains(words, "cannot identify the writer") ||
+				strings.Contains(words, "Earlier match in this watch") != tc.want ||
+				tc.want && !strings.Contains(words, "generation 3, same target · "+when.Format(time.RFC3339)) {
+				t.Fatal(text)
+			}
+		})
 	}
 }

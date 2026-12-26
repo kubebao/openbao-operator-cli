@@ -92,15 +92,15 @@ func completeConfigName(options *collect.Options, policyOnly bool) cobra.Complet
 		if len(args) != 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		kinds := []string{"policy/"}
+		kinds := []string{"policy/", "policies/"}
 		if !policyOnly {
-			kinds = append(kinds, "connection/")
+			kinds = append(kinds, "connection/", "connections/")
 		}
 		var matches []cobra.Completion
 		for _, kind := range kinds {
 			if rest, ok := strings.CutPrefix(prefix, kind); ok {
 				resource := collect.Policy
-				if kind == "connection/" {
+				if kind == "connection/" || kind == "connections/" {
 					resource = collect.Connection
 				}
 				return configNames(command, *options, resource, kind, rest), cobra.ShellCompDirectiveNoFileComp

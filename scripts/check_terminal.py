@@ -29,6 +29,11 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def send_error(self, code, *args):
+        # Record unsupported methods even if the CLI ignores the response.
+        self.server.reads.append(f"unexpected {self.command}")
+        super().send_error(code, *args)
+
     def do_GET(self):
         self.server.reads.append(self.path)
         if self.path == DISCOVERY:
@@ -116,7 +121,7 @@ def observe(policy):
 
 
 def check_config(exe, prefix, cfg, env, server):
-    args = [exe, "config", "status", "policy/app-read", "-n", "platform",
+    args = [*exe, "config", "status", "policy/app-read", "-n", "platform",
             "--connection", "handoff", "--kubeconfig", cfg]
     expected = [*prefix, "config", "check", "policy/app-read", "-n", "platform",
                 "--connection", "handoff", "--require", "match", "--context", CONTEXT, "--kubeconfig", str(cfg)]
@@ -133,7 +138,7 @@ def check_config(exe, prefix, cfg, env, server):
         if shlex.split(suggestion) != expected:
             raise ValueError("The suggested check lost its invocation, connection, or selection")
     server.reads = []
-    raw = run([exe, *expected[len(prefix):], "--wait", "--color", "always", "-o", "json"], env, None)
+    raw = run([*exe, *expected[len(prefix):], "--wait", "--color", "always", "-o", "json"], env, None)
     if server.reads != [POLICY, CONNECTION, POLICY] or len(raw.splitlines()) != 1:
         raise ValueError("Expected one read-only policy check")
     report = json.loads(raw)
@@ -151,7 +156,7 @@ def check_failures(exe, prefix, cfg, env, server, drift):
                 "--connection", "handoff", "--require", "match", "--context", CONTEXT, "--kubeconfig", str(cfg)]
     for width in (80, 120):
         server.reads = []
-        text = run([exe, "config", "status", "policy/app-read", "-n", "platform", "--kubeconfig", cfg], env, width)
+        text = run([*exe, "config", "status", "policy/app-read", "-n", "platform", "--kubeconfig", cfg], env, width)
         suggestion = next(line for line in text.splitlines() if " config check policy/app-read " in line)
         if (server.reads != [POLICY] or shlex.split(suggestion) != expected or
                 "another writer" not in " ".join(text.split()) or "Connection not checked" not in text):
@@ -159,7 +164,7 @@ def check_failures(exe, prefix, cfg, env, server, drift):
     for sample, code, message in ((drift, 2, "Observe does not correct drift"), (None, 3, "Kubernetes denied")):
         server.config[POLICY] = sample
         for verb in ("status", "doctor", "check"):
-            args = [exe, "config", verb, "policy/app-read", "-n", "platform",
+            args = [*exe, "config", verb, "policy/app-read", "-n", "platform",
                     "--connection", "handoff", "--kubeconfig", cfg]
             if verb == "check":
                 args.extend(["--require", "match"])
@@ -192,7 +197,7 @@ def check_denials(exe, cfg, env, server):
         server.config[POLICY] = policy
         for width in (48, 80, 120):
             server.reads = []
-            text = run([exe, "config", "check", "policy/app-read", "-n", "platform", "--connection", "handoff",
+            text = run([*exe, "config", "check", "policy/app-read", "-n", "platform", "--connection", "handoff",
                         "--require", "match", "--kubeconfig", cfg], env, width, 3)
             check_width(text, width)
             if (server.reads != [POLICY, CONNECTION, POLICY] or text.count("Forbidden") != 1 or
@@ -222,7 +227,7 @@ def check_held(exe, cfg, env, server, policy):
     ready.update(status="False", reason="EnforcementHeld", message="PRIVATE_CANARY")
     status["conditions"] = [ready, dict(ready, type="Stalled", status="True")]
     # The reported comparison now matches. Only a new review can release the earlier hold.
-    args = [exe, "config", "check", "policy/app-read", "-n", "platform", "--connection", "handoff",
+    args = [*exe, "config", "check", "policy/app-read", "-n", "platform", "--connection", "handoff",
             "--require", "established", "--wait", "--wait-timeout", "1s", "--kubeconfig", cfg]
     for width in (48, 80, 120):
         server.reads = []
@@ -241,7 +246,23 @@ def check_held(exe, cfg, env, server, policy):
     server.config[POLICY] = original
 
 
-def check(binary, directory, server):
+def check_partial_list(exe, cfg, env, server, policy):
+    first = CONFIG + "openbaopolicies?limit=100"
+    second = CONFIG + "openbaopolicies?continue=PRIVATE_CANARY&limit=100"
+    server.config[first] = {
+        "apiVersion": "config.kubebao.org/v1alpha1", "kind": "OpenBaoPolicyList",
+        "metadata": {"resourceVersion": "14", "continue": "PRIVATE_CANARY"}, "items": [policy]}
+    server.config[second] = None
+    server.reads = []
+    raw = run([*exe, "config", "list", "policies", "-n", "platform", "--kubeconfig", cfg, "-o", "json"], env, None, 3)
+    report = json.loads(raw)
+    if (server.reads != [first, second] or "PRIVATE_CANARY" in raw or report["exitCode"] != 3 or
+            report["resultCode"] != "incomplete" or report["reason"] != "policies_denied" or
+            len(report["policies"]) != 1 or not report["findings"]):
+        raise ValueError("A denied continuation lost the partial result or exposed its token")
+
+
+def check(binary, directory, server, kubectl):
     data = Path(__file__).resolve().parents[1] / "internal/cli/testdata/config.json"
     fixture = json.loads(data.read_text(encoding="utf-8"))
     server.config = {POLICY: fixture["observe"], CONNECTION: fixture["connection"]}
@@ -262,8 +283,19 @@ def check(binary, directory, server):
     }), encoding="utf-8")
     env = {"NO_COLOR": "1", "TERM": "xterm-256color", "KUBECONFIG": str(directory / "absent"),
            "BAO_TOKEN": "PRIVATE_CANARY", "GOMAXPROCS": "2"}
-    for exe, prefix in ((binary, ["kubebao"]), (plugin, ["kubectl", "kubebao"])):
-        args = [exe, "cluster", "status", "prod", "--api-group", GROUP, "--kubeconfig", cfg]
+    # Restrict kubectl discovery to this plugin, including searches for longer subcommands.
+    env["PATH"] = str(directory)
+    forwarding = [kubectl, "kubebao"] if kubectl else [plugin]
+    server.reads = []
+    version = run([binary, "version", "-o", "json"], env, None)
+    if json.loads(version) != json.loads(run([*forwarding, "version", "-o", "json"], env, None)) or server.reads:
+        raise ValueError("The plugin and standalone version reports differ")
+    for exe, prefix in (([binary], ["kubebao"]), (forwarding, ["kubectl", "kubebao"])):
+        server.reads = []
+        if run([*exe, "config", "check", "policy/app-read", "--require", "match", "--kubeconfig", cfg],
+               env, None, 1) or server.reads:
+            raise ValueError("An incomplete invocation emitted a report or contacted Kubernetes")
+        args = [*exe, "cluster", "status", "prod", "--api-group", GROUP, "--kubeconfig", cfg]
         for width in (80, 120, None):
             server.reads = []
             text = run(args, env, width)
@@ -280,17 +312,22 @@ def check(binary, directory, server):
             raise ValueError("Machine output contains private fields or loses the target")
         check_config(exe, prefix, cfg, env, server)
         check_failures(exe, prefix, cfg, env, server, fixture["different"])
+        check_partial_list(exe, cfg, env, server, fixture["different"])
         check_denials(exe, cfg, env, server)
         check_held(exe, cfg, env, server, fixture["enforce"])
 
 
-if __name__ == "__main__":
+def check_terminal(binary, kubectl=None):
     with HTTPServer(("127.0.0.1", 0), Fixture) as api, tempfile.TemporaryDirectory() as work:
         thread = threading.Thread(target=api.serve_forever, daemon=True)
         thread.start()
         try:
-            check(Path(sys.argv[1]).resolve(strict=True), Path(work), api)
+            check(binary, Path(work), api, kubectl)
         finally:
             api.shutdown()
             thread.join()
     print("Verified cluster and config reports at 48, 80 and 120 columns, NO_COLOR, pipes, JSON, plugin invocation and quoted suggestions.")
+
+
+if __name__ == "__main__":
+    check_terminal(Path(sys.argv[1]).resolve(strict=True))

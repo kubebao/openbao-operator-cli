@@ -232,7 +232,7 @@ func policyDifference(c *configComparison) string {
 		difference = "The policy text differs."
 	}
 	if c.EffectiveDriftPolicy == shared.Observe {
-		difference += " Observe does not correct drift."
+		difference += " Observe does not correct drift. The comparison cannot identify the writer."
 	}
 	if c.EffectiveDriftPolicy == shared.Enforce {
 		difference += " The operator observed drift after a write."

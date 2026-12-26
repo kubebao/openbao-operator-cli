@@ -213,6 +213,8 @@ func TestConfigCompletionListsOnlyTheRequestedKind(t *testing.T) {
 	}{
 		{[]string{"policy/ap"}, "policy/app-read"},
 		{[]string{"connection/han"}, "connection/handoff"},
+		{[]string{"connections/han"}, "connections/handoff"},
+		{[]string{"policies/ap"}, "policies/app-read"},
 		{[]string{"policy/app-read", "--connection", "h"}, "handoff"},
 	} {
 		var out, stderr bytes.Buffer
@@ -271,4 +273,43 @@ func TestInitialAbsenceAndPinnedDeletion(t *testing.T) {
 			t.Fatal(raw)
 		}
 	}
+}
+
+func TestConfigResourceSpellings(t *testing.T) {
+	t.Parallel()
+	f := loadConfigFixture(t, "compare")
+	for _, tc := range []struct {
+		singular, plural, name, get, list string
+		row                               map[string]any
+	}{
+		{"policy", "policies", "app-read", policyGET, policiesLIST, f.Policy},
+		{"connection", "connections", "handoff", connectionGET, connectionsLIST, f.Connection},
+	} {
+		for _, kind := range []string{tc.singular, tc.plural} {
+			list := []configResponse{{tc.list, configPage(tc.row["kind"].(string), "", tc.row)}}
+			raw := runConfig(t, 0, list, "list", kind, "-o", "json")
+			decodeReport[configListReport](t, raw, "config list "+tc.plural, 0)
+			for _, verb := range []string{"status", "doctor"} {
+				raw = runConfig(t, 0, []configResponse{{tc.get, tc.row}}, verb, kind+"/"+tc.name, "-o", "json")
+				r := decodeReport[configReport](t, raw, "config "+verb, 0)
+				if r.Target.Name != tc.name || r.Target.Namespace != "platform" {
+					t.Fatal("wrong resource selected")
+				}
+			}
+		}
+	}
+	raw := runConfig(
+		t,
+		0,
+		policyReads(f.Policy, f.Connection, f.Policy),
+		"check",
+		"policies/app-read",
+		"--require",
+		"match",
+		"--connection",
+		"handoff",
+		"-o",
+		"json",
+	)
+	decodeReport[checkReport](t, raw, "config check", 0)
 }

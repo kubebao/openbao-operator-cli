@@ -80,10 +80,11 @@ func TestIncompleteBeforeNotesAndMissingChildren(t *testing.T) {
 		}
 		text := out.String()
 		first := strings.Index(text, "? Diagnosis incomplete")
-		if first < 0 || first > strings.Index(text, "1 note") || strings.Contains(text, "✓") {
+		if first != 0 || !strings.Contains(text, "1 note") || strings.Contains(text, "✓") {
 			t.Fatal(text)
 		}
-		if strings.Contains(text, "no owned") || !strings.Contains(text, "statefulsets · permission denied") {
+		if !strings.Contains(text, "Kubernetes denied list access to statefulsets") ||
+			strings.Contains(text, "no owned") || !strings.Contains(text, "statefulsets · permission denied") {
 			t.Fatal(text)
 		}
 		snapshot.Collection[0].Outcome = "collected"

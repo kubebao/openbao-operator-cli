@@ -132,12 +132,14 @@ func writeCheckText(out *render.Output, r checkReport, verbose bool) error {
 	reason := checkReason(r)
 	if r.policyCheck() {
 		config.Verification = &policyVerification{ResultCode: diagnose.RequirementState(r.ResultCode), Reason: r.Reason}
-		if r.ResultCode == string(diagnose.Blocked) {
+		// A restriction or failed Ready condition can explain an incomplete check.
+		// Only the requirement result identifies a blocked check.
+		if config.Verification.ResultCode == diagnose.Blocked {
 			tone, word, reason = render.Bad, "Blocked", ""
 		} else if restriction := config.restriction(); restriction != "" {
-			tone, word, reason = render.Bad, "Blocked", restriction
+			reason = restriction
 		} else if config.hasFailure() {
-			tone, word, reason = render.Bad, "Blocked", ""
+			reason = "" // The findings describe the failure.
 		}
 	}
 	title := word + " · " + string(r.Requirement)

@@ -41,6 +41,13 @@ check-reference:
 	@scratch=$$(mktemp) && trap 'rm -f "$$scratch"' EXIT && \
 		$(REFERENCE) "$$scratch" && diff -u docs/commands.md "$$scratch"
 
+.PHONY: check-consumer
+check-consumer: export GOWORK = off
+check-consumer: build check-licenses
+	go mod tidy -diff
+	go mod verify
+	python3 -B scripts/check_consumer.py bin/kubebao
+
 check-terminal: build
 	python3 scripts/check_terminal.py bin/kubebao
 

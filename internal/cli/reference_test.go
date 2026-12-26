@@ -50,6 +50,9 @@ func writeReference(b *strings.Builder, cmd *cobra.Command) {
 	cmd.InheritedFlags()
 	fmt.Fprintf(b, "\n## %s\n\n%s\n\n", cmd.CommandPath(), cmd.Short)
 	fmt.Fprintf(b, "```text\n%s\n```\n\n", cmd.UseLine())
+	if len(cmd.Aliases) > 0 {
+		fmt.Fprintf(b, "Also accepts %s.\n\n", strings.Join(cmd.Aliases, ", "))
+	}
 	b.WriteString("| Flag | Type | Default | Description |\n| --- | --- | --- | --- |\n")
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		if f.Hidden || f.Deprecated != "" {

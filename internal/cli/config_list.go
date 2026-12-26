@@ -19,20 +19,25 @@ import (
 
 func newConfigList(info buildinfo.Info, term *terminal) *cobra.Command {
 	list := commandGroup("list", "List policies or connections in the selected namespace")
+	list.Long = "List one resource kind. Use policy or policies, or connection or connections."
 	list.AddCommand(
-		newConfigInventory(info, term, collect.Policy, "policies"),
-		newConfigInventory(info, term, collect.Connection, "connections"),
+		newConfigInventory(info, term, collect.Policy, "policy", "policies"),
+		newConfigInventory(info, term, collect.Connection, "connection", "connections"),
 	)
+	// Cobra completes the canonical subcommands but needs their aliases as valid arguments.
+	for _, child := range list.Commands() {
+		list.ValidArgs = append(list.ValidArgs, child.Aliases...)
+	}
 	return list
 }
 
-func newConfigInventory(info buildinfo.Info, term *terminal, kind collect.ConfigKind, plural string) *cobra.Command {
+func newConfigInventory(info buildinfo.Info, term *terminal, kind collect.ConfigKind, singular, plural string) *cobra.Command {
 	access := term.access(info)
 	var display displayOptions
 	var all bool
 	var maxAge time.Duration
 	command := &cobra.Command{
-		Use: plural, Short: "List namespaced " + plural + " and their last reported sync",
+		Use: plural, Aliases: []string{singular}, Short: "List namespaced " + plural + " and their last reported sync",
 		Long: "List " + plural + " in one namespace or across namespaces with -A. This reads only " + string(kind) + " objects.\n" +
 			"The result shows operator reports. Use a named check to verify a policy comparison.",
 		Example: "  kubebao config list " + plural + " -n platform-config\n  kubebao config list " + plural + " -A -o json",
