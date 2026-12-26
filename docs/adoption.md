@@ -1,7 +1,11 @@
 # Verify an existing policy with an export inventory
 
-Use this procedure for an unchanged transfer of `app-read`. For ordinary checks without an inventory,
-see [inspect applied configuration](config.md). The CLI only reads the inventory and Kubernetes resources.
+Follow **Hand off one existing ACL policy** in the matching Configuration operator guide
+(`docs/guide/adoption.md`). Use these optional checks at the corresponding stages for `app-read`.
+For ordinary checks without an inventory, see [inspect applied configuration](config.md).
+
+The CLI reads the inventory and Kubernetes resources. Keep the guide's independent checks of trust,
+applied revision, stored spec, writer retirement, audit activity and workload access. Stop if evidence is missing.
 
 ## Adoption requirements
 
@@ -24,67 +28,80 @@ state, or prove that a write occurred.
 
 ## Select the inventory
 
-The export owner runs the separate `openbao-config` tool with read access to the intended OpenBao cluster
-and namespace. Use a new directory outside the delivery repository. For the following example, confirm
-the root OpenBao namespace and the cluster ID independently before export.
+Have the export owner follow the configuration guide's single-policy export and selection check. Use a separate
+OpenBao read token in a private session. Confirm the token source, server, trust, cluster ID and root namespace
+before export. The Kubernetes reader can use the verified inventory without that token.
 
-```sh
-umask 077
-openbao-config export --inventory --policy app-read --namespace platform-config \
-  --connection default --openbao-namespace "" --output-dir app-read-export
-```
-
-Stop on any export error. Check the export for omissions and confirm the policy, cluster ID, namespaces
-and connection. If the owner already provided a verified inventory, use its actual path in the commands
-below. The example uses `app-read-export/inventory.json`.
-Keep this inventory separate from other exports. A provisioning check for `payments-read` needs no inventory.
-Do not edit an inventory to change the binding. Re-export the selection if any field differs.
-For export and delivery prerequisites, see the Configuration operator manual in `docs/guide/README.md`
-in the matching operator checkout.
+Keep the original inventory outside delivery. Stop on any export error, omission or changed selection. Repeat the
+export in a new directory if needed. Never edit the inventory to change the binding.
 
 ## Verify the handoff
 
-The example uses policy `app-read` in the root OpenBao namespace, connection `default` and Kubernetes namespace
-`platform-config`. Replace the inventory file and namespace with your selection.
+Set `CTX` to the approved Kubernetes context and `INVENTORY` to the absolute path of the verified inventory.
+Keep `platform-config/app-read`, namespaced connection `platform-config/default` and the root OpenBao path
+`sys/policies/acl/app-read`. At each delivery, check the exact applied revision and stored spec with the owners.
+Run the guide's named reads. Check both UIDs, generations, binding, mode and decision. Stop on a failed check,
+a missing report or any unexpected result. Keep the previous writer active through step 2.
 
-1. For an unchanged adoption, keep operator access read-only. Apply `Observe`, `Retain` and
-   `initialSyncPolicy: RequireMatch` through Git. Check the delivered generation and target.
-
-   ```sh
-   kubebao config adoption compare --inventory app-read-export/inventory.json -n platform-config
-   ```
-
-2. Stop the previous writer, withdraw its write access and drain outstanding requests.
-   Confirm that the qualifying observation **started** after this boundary, allowing for clock uncertainty.
-   A later sync completion alone cannot prove this. Obtain a fresh review if needed.
+1. Deliver `Observe` with `Retain` and no initial choice. Keep the operator read-only. Compare the applied policy.
 
    ```sh
-   kubebao config adoption verify --inventory app-read-export/inventory.json -n platform-config --mode Observe -o json
+   kubebao config adoption compare --inventory "${INVENTORY:?}" -n platform-config --context "${CTX:?}" -o json
    ```
 
-   Require exit 0. Check the selected policy and connection UIDs, remote target and comparison.
-   Confirm the reviewed revision independently before proceeding.
-   The controller's 30-minute review window starts at the reported review start. Increasing `--max-age`
-   cannot extend that window.
+   Require exit 0 and JSON `resultCode: matching`. Independently verify zero operator write attempts.
+   You can stop here without transferring control.
 
-3. Review the operator's permissions for later corrections. After approval, change only `driftPolicy`
-   to `Enforce`. Confirm that GitOps delivered the new generation, then run the check.
+2. Obtain approval to stage an unchanged transfer. Add only `initialSyncPolicy: RequireMatch` in a separate
+   `Observe` revision. Repeat the comparison. Require exit 0 and `matching` before retiring the writer.
+   Check `Observed/Compared`, `RequireMatch`, `reviewAction: None` and the reviewed version in the named reads.
+   Confirm that version and any modification time with the service owner. A matching result alone cannot
+   establish which choice you intended.
+
+3. Have the previous owner and issuer withdraw write access and drain requests without deleting the policy.
+   Require independent evidence of withdrawal and completed requests. Keep both writers disabled. Wait for a
+   fresh review of the same revision. Require equal read and review starts strictly after retirement, allowing
+   for clock uncertainty. Verify the observation.
 
    ```sh
-   kubebao config adoption verify --inventory app-read-export/inventory.json -n platform-config --mode Enforce -o json
+   kubebao config adoption verify --inventory "${INVENTORY:?}" -n platform-config \
+     --context "${CTX:?}" --mode Observe -o json
    ```
 
-   Require `matching`, `established: true` and exit 0. Confirm the same binding and verified establishment.
-   Audit policy writes and test workload access independently. A later drift correction is a separate operation.
+   Require exit 0 and `matching`. Use the named reads for version and `modifiedAt`. The controller's 30-minute
+   review window starts at the qualifying review start. Increasing `--max-age` cannot extend it.
+
+4. Obtain activation approval. Confirm the operator has only read and patch access on this policy. Recheck
+   the binding and review. Change only `driftPolicy` to `Enforce` in the next generation. Verify delivery and
+   the named reads again, then check establishment.
+
+   ```sh
+   kubebao config adoption verify --inventory "${INVENTORY:?}" -n platform-config \
+     --context "${CTX:?}" --mode Enforce -o json
+   ```
+
+   Require exit 0, `matching` and `established: true` on the same binding and revision. Have the audit reviewer
+   confirm zero attempted and committed policy mutations during activation. Check fresh and existing sessions.
+
+After retirement, keep competing writers disabled on uncertainty. Follow the configuration guide's recovery or
+handback procedure. Withdraw and drain operator writes before a receiving writer resumes. A receipt alone cannot
+prove the current state. Its absence cannot rule out a write.
 
 ## Interpret the report
+
+These result codes appear in JSON. The default text headline for a match is “Policy matches at last reported sync”.
+Preserve the exit code in either format.
 
 | Exit | Result | Meaning |
 | --- | --- | --- |
 | 0 | `matching` | The current comparison reports `None` with no differing or unverified inputs. |
-| 1 | Input error | Check flags, inventory format, namespace and kubeconfig. |
+| 1 | Command error or `not_found` | Check inputs, configuration and output. A missing initial policy returns `policy_not_found`. |
 | 2 | `changes` | The comparison reports a difference. It does not predict a write. |
 | 3 | `blocked`, `unverified`, `unknown` | The evidence cannot verify adoption. Inspect `reason`. |
+
+A missing referenced connection or deletion before the confirming read leaves the check incomplete (exit 3).
+A missing Kubernetes policy cannot prove remote absence. Return to the delivery owner. Skip list suggestions
+if you have only named read access.
 
 For scripts, use `-o json` and check `schemaVersion` (`v1`), `resultCode` and `exitCode`. The `comparison` field
 contains the operator's report when available. It can be stale or inconsistent even when `action` is `None`.
@@ -102,8 +119,8 @@ missing comparisons, denied reads and unsupported kinds cannot pass. A condition
 
 ## Refresh an expired inventory
 
-1. Configure the separate `openbao-config` exporter for the original OpenBao cluster and namespace with read access.
-   Repeat the selection in a new directory outside the Git checkout. The empty OpenBao namespace selects the root.
+1. Have the export owner repeat the selection in a separate session for the original OpenBao cluster.
+   Use a new directory outside the Git checkout. The empty OpenBao namespace selects the root.
 
    ```sh
    fresh=$(mktemp -d) || exit 1
@@ -111,13 +128,14 @@ missing comparisons, denied reads and unsupported kinds cannot pass. A condition
      --connection default --openbao-namespace "" --output-dir "$fresh/app-read-export"
    ```
 
-2. Compare `sourceClusterID`, `scope`, `connectionRef` and `items` with the original inventory. Stop if the target
-   changed or the export is incomplete. Keep the edited Git manifests. Do not apply the regenerated manifests.
+2. Require successful export. Compare `sourceClusterID`, `scope`, `connectionRef` and `items` with the original
+   inventory. Stop if the target changed or the export is incomplete. Keep the reviewed manifests unchanged.
 
-3. Pass only the fresh inventory to the check.
+3. In the Kubernetes reader session, set `INVENTORY` to the verified fresh inventory path. Compare again.
 
    ```sh
-   kubebao config adoption compare --inventory "$fresh/app-read-export/inventory.json" -n platform-config
+   kubebao config adoption compare --inventory "${INVENTORY:?}" -n platform-config --context "${CTX:?}" -o json
    ```
 
-   A new export does not refresh Kubernetes status. If either sync is stale, check the operator and wait for a new sync.
+   Require exit 0 and `matching` for unchanged adoption. A new export cannot refresh Kubernetes status.
+   If either sync is stale, check the operator and wait for a new sync.
