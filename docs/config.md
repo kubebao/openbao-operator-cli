@@ -102,23 +102,41 @@ are stable inputs for scripts.
 
 ## Check the applied policy
 
-For a new policy, first check who can use the name and confirm the intended target with the owner.
-With `Observe` and `initialSyncPolicy: RequireAbsent`, expect `Create` and exit 2 when the target is absent.
-A matching existing policy can satisfy an observation check but does not permit taking over that name.
-Stop if the target is occupied. Follow the operator procedure for approval and activation through Git.
-Use the second command only after delivery of the approved Enforce generation.
+Use `--require match` to check the applied policy in its current mode. For a release, go to
+[Verify established enforcement](#verify-established-enforcement).
+
+### Check a new name in Observe mode
+
+For a new policy, confirm who can use the name and verify the target with the owner. Set the shell
+variable `REVIEWED_CONTEXT` to the verified Kubernetes context. The caller needs
+[get permissions](installation.md#permissions) on the policy and connection.
 
 ```sh
-kubebao config check policy/payments-read -n platform-config --connection default --require match
-kubebao config check policy/payments-read -n platform-config --connection default --require established \
-  --wait --wait-timeout 2m --poll-interval 2s -o json
+kubebao config check policy/payments-read -n platform-config --context "${REVIEWED_CONTEXT:?Set REVIEWED_CONTEXT}" \
+  --connection default --require match
 ```
 
-Use `--require match` to check the applied policy in its current mode. Use `--require established` to
-require verified enforcement. An observed match cannot satisfy this stronger requirement.
+With `Observe` and `initialSyncPolicy: RequireAbsent`, expect `Create` and exit 2 when the target is absent.
+Stop if the name is occupied, even if the existing policy matches. Follow the operator procedure for
+approval and activation through Git.
 
-First confirm that GitOps delivered the intended generation. The check covers the specification currently
-applied to Kubernetes. A previous generation can still match while a new manifest awaits delivery.
+### Verify established enforcement
+
+Before release, [verify delivery and the stored spec](output.md#gate-a-deployment-on-established-enforcement).
+Run this check only after delivery of the approved `Enforce` generation. Set the shell variable
+`REVIEWED_CONTEXT` to the verified Kubernetes context for that delivery. The caller needs
+[get permissions](installation.md#permissions) on the policy and connection. For the plugin, replace
+`kubebao` with `kubectl kubebao`.
+
+```sh
+kubebao config check policy/payments-read -n platform-config --context "${REVIEWED_CONTEXT:?Set REVIEWED_CONTEXT}" \
+  --connection default --require established --wait --wait-timeout 2m --poll-interval 2s -o json
+```
+
+Exit 0 confirms verified enforcement for the selected generation. An observed match cannot satisfy this
+requirement. An earlier generation can still pass while a new manifest awaits delivery.
+
+### Interpret the check result
 
 | Exit | Result | What to check |
 | --- | --- | --- |

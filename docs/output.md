@@ -90,30 +90,23 @@ unknown adoption assessment returns 3. A policy check uses `satisfied`, `unmet`,
 
 ## Gate a deployment on established enforcement
 
-Use this example in a shell with `jq` after confirming the context and delivered generation. It checks
-the applied `payments-read` policy. A list or status report cannot satisfy this gate. Preserve the command’s
-exit code before reading JSON. Reject a missing, malformed or unexpected success report.
+Withhold the release until you verify **both delivery and enforcement**. Generation 4 can still match
+while the change for generation 5 is waiting. Even a successful `--wait` checks the selected generation.
+The CLI cannot identify a Git revision or compare your reviewed policy text.
 
-```sh
-(
-  report=$(mktemp) || exit 1
-  trap 'rm -f "$report"' EXIT
-  result=0
-  kubebao config check policy/payments-read -n platform-config --connection default \
-    --require established -o json > "$report" || result=$?
-  if test "$result" -ne 0; then
-    exit "$result"
-  fi
-  jq -se 'length == 1 and (.[0] |
-    .schemaVersion == "v1" and .command == "config check" and
-    .requirement == "established" and .resultCode == "satisfied" and
-    .exitCode == 0 and .established == true)' "$report" >/dev/null || exit 1
-)
-```
+1. Pin the reviewed repository, full commit ID, effective spec and intended target in the release job.
+   Verify the kubeconfig, context, Kubernetes server identity and expected OpenBao cluster ID.
+2. Verify the latest successful application through your trusted delivery system. Check the issuer, source,
+   revision, time and target. Stop on an attempt, a superseded record or missing proof. An unchanged spec
+   can keep the same generation across revisions.
+3. Have the delivery owner compare the stored spec privately with the approved spec, including defaults
+   and exact HCL text. Bind the read to the same policy UID and generation after delivery. Stop on any
+   difference. A label, status field or decision digest cannot replace this comparison.
+4. [Verify established enforcement](config.md#verify-established-enforcement) on that target. Require a
+   fresh comparison that started after delivery. Discard the result if the target or delivery changes.
+   Test workload access separately.
 
-Exit 0 confirms a matched, established decision for the sampled target. Test application access separately.
-Exit 1 includes local validation failures in this script. Exit 2 reports a difference. For exit 3, inspect
-the incomplete or blocked result before retrying. A hold requires a new review.
+For automation, see the [optional example for protected CI jobs](#verify-delivery-in-a-protected-ci-job).
 
 ## Watch and wait
 
@@ -141,3 +134,164 @@ in-place watch refreshes appear only on styled terminals.
 Copyable commands preserve the live selection and executable form. They quote arguments for POSIX shells.
 Local kubeconfig paths, credentials, raw policy text, and provider messages stay out of JSON and bundles.
 Offline diagnosis gives suggested checks without using archived metadata to generate live commands.
+
+## Verify delivery in a protected CI job
+
+This optional example checks an existing `platform-config/payments-read` policy on the namespaced
+`default` connection in the root OpenBao namespace. Use Python 3.11 or later and trusted executables.
+Complete steps 1–3 of the [delivery procedure](#gate-a-deployment-on-established-enforcement) first.
+
+Have the job prepare three read-only files in a fresh private directory. These are example projections.
+The job must authenticate each input, keep the approved selection independent of delivery and reject
+superseded evidence through the decision. The script cannot authenticate files. Stop if you cannot
+verify them. Turn tracing off. Keep the files out of logs, arguments, archives and untrusted jobs.
+
+| File | Fields in addition to the common target fields |
+| --- | --- |
+| `review.json` | Approved `source`, `revision`, expected `issuer`, `spec`, `connectionUID`, integer `connectionGeneration` and OpenBao `clusterID` |
+| `delivery.json` | Actual `source`, `revision`, authenticated `issuer`, `result` (`applied` on success) and `appliedAt` |
+| `stored.json` | Independently read `spec` and start time of that read (`readAt`) |
+
+Supply one JSON object per file. Each must identify the same `context`, kubeconfig cluster key
+(`kubernetesCluster`), `namespace`, policy `name`, `uid` and integer `generation`. Pin the intended generation
+in the review. Use the same repository identifier for `source` and full lowercase commit IDs for `revision`.
+Include all effective fields in both `spec` objects. Use integer Unix seconds for both times. Take
+`appliedAt` from the application event, even if you read the record later.
+
+The example limits **recorded age** to 30 minutes at the decision. Clock uncertainty can make the actual
+elapsed time longer. It assumes synchronized clocks with less than one second of total uncertainty.
+The stored read and the reported comparison must start more than two seconds after application.
+The CLI verifies both policy reads. Only the confirmation exposes the comparison start in this report.
+
+For the plugin, replace `["kubebao"]` with `["kubectl", "kubebao"]`.
+For a `match` check, set `requirement = "match"`. Keep the separate enforcement checks.
+
+Confirm that all clocks use approved time sources, then run the example from the fresh private directory.
+
+```sh
+python3 -I - <<'PY'
+import json, re, subprocess, sys, time
+from calendar import timegm
+from datetime import datetime
+from pathlib import Path
+
+cli = ["kubebao"]
+requirement = "established"
+second = 1_000_000_000
+max_age = 1800 * second
+
+def require(ok):
+    if not ok:
+        sys.exit(1)
+
+def unique(pairs):
+    data = dict(pairs)
+    require(len(data) == len(pairs))
+    return data
+
+def decode(raw):
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique,
+                      parse_constant=lambda _: sys.exit(1))
+
+def same(a, b, fields):
+    for key in fields.split():
+        require(type(a[key]) is type(b[key]) and a[key] == b[key])
+
+def stamp(value):
+    whole, fraction = re.fullmatch(
+        r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:[.]([0-9]{1,9}))?Z", value
+    ).groups("")
+    return timegm(datetime.fromisoformat(whole).timetuple()) * second + int(fraction.ljust(9, "0"))
+
+try:
+    review, delivery, stored = (decode(Path(f"{name}.json").read_bytes())
+                                for name in ("review", "delivery", "stored"))
+    target = "context kubernetesCluster namespace name uid"
+    binding = "connectionUID connectionGeneration clusterID"
+    for key in (target + " source revision issuer connectionUID clusterID").split():
+        require(isinstance(review[key], str) and review[key].strip())
+    for key in ("generation", "connectionGeneration"):
+        require(type(review[key]) is int and review[key] > 0)
+    require(re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", review["revision"]))
+    require(review["namespace"] == "platform-config" and review["name"] == "payments-read")
+    same(review, delivery, target + " generation source revision issuer")
+    same(review, stored, target + " generation")
+    require(set(delivery) == set((target + " generation source revision issuer result appliedAt").split()))
+    require(set(stored) == set((target + " generation spec readAt").split()))
+    require(set(review) == set((target + " generation source revision issuer spec " + binding).split()))
+    require(delivery["result"] == "applied")
+    applied, read = delivery["appliedAt"], stored["readAt"]
+    require(type(applied) is int and type(read) is int)
+    applied, read = applied * second, read * second
+    now = time.time_ns()
+    require(now - max_age <= applied and applied + 2 * second < read <= now)
+
+    spec = review["spec"]
+    require(spec == stored["spec"] and isinstance(spec["hcl"], str) and spec["hcl"].strip())
+    require(set(spec) <= {"connectionRef", "name", "openBaoNamespace", "driftPolicy",
+                          "initialSyncPolicy", "deletionPolicy", "hcl"})
+    require(spec["connectionRef"] == {"kind": "OpenBaoConnection", "name": "default"})
+    require(spec.get("name", "payments-read") == "payments-read" and spec.get("openBaoNamespace", "") == "")
+    require(spec["driftPolicy"] == "Enforce" and spec["deletionPolicy"] == "Retain")
+    require(spec["initialSyncPolicy"] in ("RequireAbsent", "RequireMatch", "Reconcile"))
+
+    run = subprocess.run(cli + ["config", "check", "policy/payments-read", "-n", "platform-config",
+                         "--context", review["context"], "--connection", "default",
+                         "--require", requirement, "-o", "json"], capture_output=True)
+    if run.returncode:
+        sys.exit(run.returncode if run.returncode > 0 else 1)
+
+    report = decode(run.stdout)
+    require(report["schemaVersion"] == "v1" and report["command"] == "config check")
+    require(report["requirement"] == requirement and report["resultCode"] == "satisfied")
+    require(report["reason"] == "no_write" and report["target"]["apiGroup"] == "config.kubebao.org")
+    require(type(report["exitCode"]) is int and report["exitCode"] == 0)
+    require(report["established"] is True and report["missingEvidence"] == [])
+    same(review, report["target"], target + " connectionUID")
+    require(report["target"]["kind"] == "OpenBaoPolicy" and report["target"]["connectionName"] == "default")
+    require(report["target"]["apiVersion"] == "config.kubebao.org/v1alpha1")
+    same(review, report["selected"], "uid generation " + binding)
+    policy, connection = report["policy"], report["connection"]
+    same(review, policy, "namespace name uid generation")
+    same(spec, policy, "driftPolicy deletionPolicy initialSyncPolicy")
+    require(policy["connectionName"] == connection["name"] == "default")
+    require(connection["uid"] == review["connectionUID"] and connection["clusterID"] == review["clusterID"])
+    require(connection["namespace"] == review["namespace"])
+    require(type(connection["generation"]) is int and connection["generation"] == review["connectionGeneration"])
+    for item in (policy, connection):
+        for key in ("observedGeneration", "readyGeneration"):
+            require(type(item[key]) is int and item[key] == item["generation"])
+        require(item["ready"] == "True" and item["freshness"] == "fresh")
+    require(policy["path"] == "sys/policies/acl/payments-read" and policy["openBaoNamespace"] == "")
+    first, login, last = report["collection"]
+    for step, item in ((first, policy), (login, connection), (last, policy)):
+        require(step["action"] == "get" and step["outcome"] == "collected")
+        same(item, step, "namespace name uid generation")
+    decision, comparison = policy["enforcement"], report["comparison"]
+    require(decision["state"] == "Established" and decision["reason"] == "Verified")
+    require(decision["policyUID"] == policy["uid"] and type(decision["throughGeneration"]) is int)
+    require(decision["throughGeneration"] == policy["generation"])
+    require(decision["connectionKind"] == spec["connectionRef"]["kind"])
+    require(decision["connectionNamespace"] == connection["namespace"])
+    same(policy, decision, "connectionName initialSyncPolicy")
+    require(comparison["action"] == "None" and comparison["effectiveDriftPolicy"] == "Enforce")
+    require(comparison["differingFields"] == comparison["unverifiedFields"] == [])
+    for record in (decision, comparison):
+        same(review, record, binding)
+        same(policy, record, "path openBaoNamespace")
+    login_time, policy_time = stamp(connection["collectedAt"]), stamp(policy["collectedAt"])
+    start, end = stamp(report["startedAt"]), stamp(report["completedAt"])
+    require(read <= start <= login_time <= policy_time <= end)
+    require(applied + 2 * second < stamp(policy["readStartedAt"]) <= stamp(policy["lastSyncTime"]) <= policy_time)
+    sync = stamp(connection["lastSyncTime"])
+    now = time.time_ns()
+    require(end <= now and now - max_age <= applied and now - max_age <= sync <= login_time)
+except Exception:
+    sys.exit(1)
+PY
+```
+
+Exit 0 confirms the checked inputs and sampled establishment under these prerequisites.
+On any failure, withhold the release. Exit 1 can occur before the CLI runs. First check the trusted
+inputs and the fields this example validates. The script preserves nonzero CLI exits, including 3 for
+incomplete evidence. Once you verify delivery, [review the enforcement check](config.md#verify-established-enforcement).
