@@ -60,9 +60,9 @@ completion in a kubectl installation with plugin completion support, place the e
 
 Completion suggests commands, flags, fixed values, and local kubeconfig contexts. Completing a cluster
 name requests a bounded LIST of `openbaoclusters`. Config completion suggests singular and plural prefixes
-locally, such as `policy/` and `policies/`. It lists only the selected kind when you complete a name. Completing `--connection` lists only
-namespaced connections. The default completion timeout is five seconds. A failed LIST does not prevent
-you from typing a name or using a named GET.
+locally, such as `policy/` and `policies/`. It lists only the selected kind when you complete a name.
+Completing `--connection` lists only namespaced connections. The default completion timeout is five seconds.
+A failed LIST does not prevent you from typing a name or using a named GET.
 
 ## Permissions
 
