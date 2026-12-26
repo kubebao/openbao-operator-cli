@@ -56,7 +56,8 @@ verification request. The entire command shares the requested deadline, includin
 pagination loop, invalid envelope, inconsistent list version, or duplicate identity prevents complete collection.
 Independent approved evidence remains available after another scope fails.
 
-If a selected rule lacks evidence, the summary reports an incomplete diagnosis before listing findings.
+If a selected rule lacks evidence, the first line reports an incomplete diagnosis. A denied list
+leaves the contents unknown. A successful empty list reports no candidates in the requested scope.
 The resource tree identifies failed lists, including permission denials. Check the namespace and ask the
 Kubernetes administrator for the missing list permission. A separate `cluster check --require available`
 can succeed because it only needs the cluster report. It cannot verify workload or restore coverage.

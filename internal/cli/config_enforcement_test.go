@@ -83,7 +83,8 @@ func TestHoldStopsWaitEvenAfterMatch(t *testing.T) {
 					t.Fatal(raw)
 				}
 				text := strings.Join(strings.Fields(runConfig(t, code, reads, args...)), " ")
-				if !strings.Contains(text, tc.reason) || !strings.Contains(text, tc.advice) || strings.Contains(text, "✓") ||
+				if args[0] == "check" && !strings.Contains(text, "Blocked · ") ||
+					!strings.Contains(text, tc.reason) || !strings.Contains(text, tc.advice) || strings.Contains(text, "✓") ||
 					strings.Contains(text, "Wait for") || strings.Contains(text, "--wait") ||
 					strings.Contains(text, "Action under Enforce") {
 					t.Fatal(text)

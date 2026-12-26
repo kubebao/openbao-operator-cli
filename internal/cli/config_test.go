@@ -362,3 +362,19 @@ func TestConfigMaxAgeAndWriteFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestAdoptionReadStartAppearsOnce(t *testing.T) {
+	t.Parallel()
+	f := loadConfigFixture(t, "compare")
+	f.Policy["status"].(map[string]any)["readStartedAt"] = time.Now().UTC().Add(-2 * time.Minute).Format(time.RFC3339)
+	inventory := inventoryFile(t, f.Inventory)
+	for _, args := range [][]string{
+		{"adoption", "compare", "--inventory", inventory},
+		{"adoption", "verify", "--inventory", inventory, "--mode", "Observe"},
+	} {
+		text := runConfig(t, 0, policyReads(f.Policy, f.Connection, f.Policy), args...)
+		if count := strings.Count(text, "Read started"); count != 1 {
+			t.Errorf("adoption %s printed Read started %d times, want 1", args[1], count)
+		}
+	}
+}

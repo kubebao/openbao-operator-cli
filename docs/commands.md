@@ -89,6 +89,8 @@ List OpenBao clusters and what the operator reports for each
 kubebao cluster list [flags]
 ```
 
+Also accepts ls.
+
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--all-namespaces`, `-A` | bool | `false` | List clusters in every namespace |
@@ -509,6 +511,8 @@ List namespaced connections and their last reported sync
 kubebao config list connections [flags]
 ```
 
+Also accepts connection.
+
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--all-namespaces`, `-A` | bool | `false` | List connections in every namespace |
@@ -529,6 +533,8 @@ List namespaced policies and their last reported sync
 ```text
 kubebao config list policies [flags]
 ```
+
+Also accepts policy.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |

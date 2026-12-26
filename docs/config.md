@@ -21,6 +21,12 @@ kubebao config status connection/default -n platform-config -v
 kubebao config status policy/payments-read -n platform-config --connection default --watch
 ```
 
+Use either the singular or plural resource name. For example, `config list policy` and
+`config list policies` select the same resources. Use `policy/NAME` or `policies/NAME` with
+`status`, `doctor`, or `check`. Both `connection/NAME` and `connections/NAME` work with
+`status` and `doctor`. The `--connection` flag takes only the name. JSON retains the plural
+command name for lists.
+
 Each list reads only the selected kind. Use `-A` instead of `-n` for all namespaces. A list can retain
 objects from earlier pages if a later page fails. An incomplete list exits 3. Only a completed list can
 establish an empty scope. If a list rejects individual rows, inspect `excluded` for their names,
@@ -121,6 +127,10 @@ applied to Kubernetes. A previous generation can still match while a new manifes
 | 3 | `blocked` | Review the hold reason, original binding and latest comparison with the owner. |
 | 3 | `incomplete` | Inspect `reason`, `missingEvidence`, and collection steps. |
 
+If the operator reports a failed request or verification, the check can return `Incomplete` with a
+confirmed failure. Review the finding and its suggested action. A `Blocked` check reports an enforcement
+hold. Both results exit 3.
+
 The check requires both policy reads and the connection read to acknowledge the current generations in
 status and in their `Ready` conditions. It checks both sync times, connection UID and generation, OpenBao
 cluster ID, OpenBao namespace, canonical policy path, and effective mode. The comparison must agree on
@@ -129,6 +139,12 @@ both policy reads. An unverified input cannot establish a match.
 In `Observe`, the operator reports differences without correcting them. Compare the applied generation
 with Git history and check other writers. The comparison alone cannot tell you which side changed.
 Do not enable `Enforce` while another writer manages the policy.
+
+During `config status policy/NAME --connection NAME --watch`, text output can show when the same
+generation previously matched the same target. This requires an earlier verified match in this
+watch and a later sync reporting drift. An incomplete verification or a change to the generation or
+binding clears that history. A single report cannot establish an earlier match. JSON lines describe
+individual samples.
 
 When present, `problem` identifies the source, stage, and code of a current failure. For example,
 `OpenBao/Compare/Forbidden` concerns the initial comparison. `OpenBao/Write/Forbidden` concerns the write.

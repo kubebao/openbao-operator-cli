@@ -95,7 +95,6 @@ func configText(report configReport, verbose bool, width int) string {
 	if report.Connection != nil && report.Connection.LastSyncTime != nil {
 		add("Connection sync", report.Connection.LastSyncTime.Format(time.RFC3339))
 	}
-	fields = append(fields, historyFields(report.configFacts)...)
 	heading := ""
 	if report.Target.Selection != nil {
 		heading = configHeading(report.Target, "namespace "+report.Target.Namespace, width) + "\n"

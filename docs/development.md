@@ -30,7 +30,8 @@ regenerates the page in a temporary file and fails on a difference. `make check`
 | `make secret-scan` | Scans reachable local Git history with pinned Gitleaks and redacted output |
 | `make check-workflows` | Validates GitHub Actions with pinned actionlint |
 | `make test` | Runs Go tests with the race detector |
-| `make check-terminal` | Builds the CLI and tests a pipe and 80- and 120-column pseudo-terminals with Python 3 |
+| `make check-terminal` | Builds the CLI and tests a pipe and 48-, 80-, and 120-column pseudo-terminals with Python 3 |
+| `make check-consumer` | Verifies the standalone client dependency and tests forwarding with kubectl on `PATH` |
 | `make check` | Runs lint, race tests, the terminal check, and workflow validation |
 | `make build` | Builds `bin/kubebao` with version and commit metadata |
 | `make vulncheck` | Checks reachable Go and standard-library vulnerabilities |
@@ -138,20 +139,24 @@ Until enabled, those jobs are skipped. A skipped job is not a successful securit
 
 ## Shared client development
 
-Use a standalone build to check which client the CLI uses. Run these commands from the CLI repository
-root with Go 1.27.5. The client version in the download and binary must match `go.mod`. The module
-and `go.mod` checksums must match `go.sum`. Check that the module has no replacement.
+Run these commands from the CLI repository root with Go 1.27.5, Python 3, and kubectl on `PATH`.
+To test resolution from scratch, set `GOMODCACHE` to an empty temporary directory first.
 
 ```sh
 export GOWORK=off
 go mod download -json github.com/kubebao/openbao-operator-client
-go mod verify
-make check-licenses
+make check-consumer
 make check
-go version -m ./bin/kubebao
-./bin/kubebao cluster check --help
-./bin/kubebao config check --help
 ```
+
+`make check-consumer` builds the CLI with the workspace disabled. It checks dependency notices,
+runs `go mod tidy -diff` and `go mod verify`, and rejects module replacements. It compares the
+selected client version and both checksums with `go.mod` and `go.sum`. The built executable must
+contain the same client version and module checksum.
+
+The check also runs the terminal tests through `kubebao` and `kubectl kubebao`. It creates a
+temporary plugin symlink and uses a loopback API. It does not install a plugin or contact a cluster.
+`make check-terminal` invokes the symlink directly and does not require kubectl.
 
 For a dependency update, select a reachable commit, run `go mod tidy` and `make licenses`, and
 [update the Nix vendor hash](nix.md). Run the checks above, `make vulncheck`, `make dist`, and

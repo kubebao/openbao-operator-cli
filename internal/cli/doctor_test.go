@@ -138,26 +138,35 @@ func TestDoctorRejectsThresholdBeforeLoadingCredentials(t *testing.T) {
 	}
 }
 
-func TestDoctorIncompleteEvaluationPrecedesConfirmedFindings(t *testing.T) {
-	t.Parallel()
-	server := doctorServer(t, false, false)
+func deniedListConfig(t *testing.T, ready bool, resource string) string {
+	t.Helper()
+	server := doctorServer(t, ready, false)
 	target, err := url.Parse(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	forward := httputil.NewSingleHostReverseProxy(target)
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "openbaorestores") {
-			w.WriteHeader(http.StatusForbidden)
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected method %s", r.Method)
+		}
+		if strings.HasSuffix(r.URL.Path, "/"+resource) {
+			http.Error(w, "PRIVATE_CANARY", http.StatusForbidden)
 			return
 		}
 		forward.ServeHTTP(w, r)
 	}))
-	defer proxy.Close()
+	t.Cleanup(proxy.Close)
+	return statusConfig(t, proxy.URL)
+}
+
+func TestDoctorIncompleteEvaluationPrecedesConfirmedFindings(t *testing.T) {
+	t.Parallel()
+	cfg := deniedListConfig(t, false, "openbaorestores")
 	var stdout, stderr bytes.Buffer
 	code := Execute(
 		context.Background(),
-		[]string{"cluster", "doctor", "prod", "--kubeconfig", statusConfig(t, proxy.URL), "--fail-on", "none", "-o", "json"},
+		[]string{"cluster", "doctor", "prod", "--kubeconfig", cfg, "--fail-on", "none", "-o", "json"},
 		&stdout,
 		&stderr,
 	)
@@ -203,6 +212,54 @@ func TestDeniedChildrenDoNotChangeClusterAvailability(t *testing.T) {
 			}
 			if tc.verb == "check" && strings.Contains(text, "cluster status") {
 				t.Fatal(text)
+			}
+		}
+	}
+}
+
+func TestDeniedStatefulSetsLeadDiagnosis(t *testing.T) {
+	t.Parallel()
+	cfg := deniedListConfig(t, true, "statefulsets")
+	for _, exe := range []string{"kubebao", "kubectl-kubebao"} {
+		for _, format := range []string{"text", "json"} {
+			var out, stderr bytes.Buffer
+			args := []string{
+				"cluster",
+				"doctor",
+				"prod",
+				"--api-group",
+				"openbao.org",
+				"--fail-on",
+				"none",
+				"--kubeconfig",
+				cfg,
+				"-o",
+				format,
+			}
+			code := execute(t.Context(), exe, args, &out, &stderr)
+			text := out.String()
+			if code != 3 || strings.Contains(text+stderr.String(), "PRIVATE_CANARY") {
+				t.Fatalf("%s %s exit %d or private content", exe, format, code)
+			}
+			if format == "text" {
+				if !strings.HasPrefix(text, "? Diagnosis incomplete") || !strings.Contains(text, "statefulsets · permission denied") ||
+					strings.Contains(text, "no owned") || strings.Contains(text, "No issues found") {
+					t.Fatal(text)
+				}
+				continue
+			}
+			var r diagnosticReport
+			if json.Unmarshal(out.Bytes(), &r) != nil || r.SchemaVersion != "v1" || r.ExitCode != 3 || r.Evidence.Target.UID != "cluster" {
+				t.Fatal("invalid diagnostic report")
+			}
+			lists := map[string]string{}
+			for _, step := range r.Evidence.Collection {
+				if step.Action == "list" {
+					lists[step.Resource] = step.Outcome
+				}
+			}
+			if lists["statefulsets"] != "denied" || lists["pods"] != "collected" || lists["openbaorestores"] != "collected" {
+				t.Fatalf("denied and empty lists conflated: %v", lists)
 			}
 		}
 	}

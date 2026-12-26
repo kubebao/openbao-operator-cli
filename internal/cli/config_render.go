@@ -63,6 +63,11 @@ func (r configReport) text(width int, verbose bool) string {
 	if r.Verification != nil {
 		if r.Verification.ResultCode == diagnose.Unmet {
 			b.WriteString(render.Wrap(policyDifference(r.Comparison), width, "  ") + "\n")
+			if r.earlierMatch != nil {
+				history := render.Parts(width-2, "Earlier match in this watch",
+					fmt.Sprintf("generation %d, same target", *r.Policy.Generation), r.earlierMatch.UTC().Format(time.RFC3339))
+				b.WriteString(render.Indent(history, "  ") + "\n")
+			}
 		} else if r.Verification.ResultCode == diagnose.Incomplete && r.Reason != r.Verification.Reason && !r.hasFailure() {
 			b.WriteString(render.Wrap("Policy match · "+configReason(r.Verification.Reason), width, "  ") + "\n")
 		}
@@ -187,7 +192,8 @@ func problemLabel(p *shared.ConfigProblem) string {
 func (facts configFacts) findingLabel(f doctor.Finding) string {
 	switch diagnose.RuleID(f.RuleID) {
 	case diagnose.RuleConfigPolicy:
-		if facts.Policy != nil && facts.Policy.Problem != nil {
+		// The current problem cannot label a finding about an earlier policy read.
+		if f.Subsubject == "" && facts.Policy != nil && facts.Policy.Problem != nil {
 			return "Policy · " + problemLabel(facts.Policy.Problem)
 		}
 	case diagnose.RuleConfigConnection:

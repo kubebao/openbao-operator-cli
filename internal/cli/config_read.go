@@ -25,6 +25,10 @@ func (s *configSelection) addFlags(command *cobra.Command, policyOnly bool) {
 	addAccessFlags(command, &s.access)
 	command.Flags().DurationVar(&s.maxAge, "max-age", defaultMaxAge, "Maximum age of each operator sync")
 	command.Flags().StringVar(&s.connection, "connection", "", "Check the policy against this connection in the same namespace")
+	command.Long += "\nUse policy/NAME or policies/NAME."
+	if !policyOnly {
+		command.Long += "\nUse connection/NAME or connections/NAME for a connection."
+	}
 	command.ValidArgsFunction = completeConfigName(&s.access, policyOnly)
 	_ = command.RegisterFlagCompletionFunc("connection", completeConnection(&s.access))
 }
@@ -39,7 +43,7 @@ func (s configSelection) client(command *cobra.Command, arg string, policyOnly b
 	prefix, name, _ := strings.Cut(arg, "/")
 	var kind collect.ConfigKind
 	switch prefix {
-	case "policy":
+	case "policy", "policies":
 		if s.dependents {
 			return nil, errors.New("--dependents requires connection/NAME")
 		}
@@ -47,7 +51,7 @@ func (s configSelection) client(command *cobra.Command, arg string, policyOnly b
 			return nil, errors.New("checking a policy requires --connection NAME")
 		}
 		kind = collect.Policy
-	case "connection":
+	case "connection", "connections":
 		if policyOnly {
 			return nil, errors.New("check requires policy/NAME")
 		}
@@ -89,10 +93,14 @@ func newConfigRead(info buildinfo.Info, term *terminal, doctor bool) *cobra.Comm
 				return err
 			}
 			out := term.stdout(command)
+			var match observedMatch
 			return stream(command.Context(), watch, out, display.output, func(ctx context.Context) configReport {
 				s := client.Collect(ctx, selection.dependents)
 				return configInspection(commandName(command), s, selection.maxAge, selection.dependents, threshold)
 			}, func(r configReport) error {
+				if watch.watch && display.output == "text" {
+					match.observe(&r)
+				}
 				return writeConfigInspection(out, display, r)
 			})
 		},

@@ -30,6 +30,7 @@ func WriteText(writer io.Writer, report Report, resultCode string, options TextO
 	if options.Offline {
 		target.Selection = nil
 	}
+	incomplete := report.Evidence.NormalizedEvidence != nil && writeIncomplete(&b, report, resultCode, options.Width)
 	b.WriteString(heading(target, options.Offline) + "\n")
 	if options.Offline {
 		b.WriteString(render.Faint(fmt.Sprintf("Captured %s to %s · analysed as of %s",
@@ -39,7 +40,7 @@ func WriteText(writer io.Writer, report Report, resultCode string, options TextO
 	if report.Evidence.NormalizedEvidence == nil {
 		writeUnavailable(&b, report, target, options.Width)
 	} else {
-		writeSummary(&b, report, resultCode)
+		writeSummary(&b, report, incomplete)
 		if fields := render.RestoreTestFields(report.RestoreTest); len(fields) > 0 {
 			b.WriteString("\n" + render.Heading("Restore test") + "\n" + render.Fields(fields, "  "))
 		}
@@ -85,7 +86,36 @@ func writeUnavailable(b *strings.Builder, report Report, target evidence.Target,
 	}
 }
 
-func writeSummary(b *strings.Builder, report Report, resultCode string) {
+func writeIncomplete(b *strings.Builder, report Report, resultCode string, width int) bool {
+	gaps := 0
+	for _, c := range report.Coverage {
+		if c.State == "insufficient_evidence" {
+			gaps++
+		}
+	}
+	if (resultCode == "completed" || resultCode == "findings") && gaps == 0 && report.Complete {
+		return false
+	}
+	detail := "Diagnosis incomplete"
+	if gaps > 0 {
+		detail += " · " + plural(gaps, "rule") + " could not be evaluated"
+	}
+	b.WriteString(render.Wrap(render.Status(render.Unknown, detail), width, "") + "\n")
+	var denied []string
+	for _, step := range report.Evidence.Collection {
+		if step.Action == "list" && step.Outcome == "denied" {
+			denied = append(denied, step.Resource)
+		}
+	}
+	if len(denied) > 0 {
+		msg := "Kubernetes denied list access to " + strings.Join(denied, ", ") +
+			". A denied list cannot establish absence."
+		b.WriteString(render.Wrap(msg, width, "  ") + "\n")
+	}
+	return true
+}
+
+func writeSummary(b *strings.Builder, report Report, incomplete bool) {
 	counts := map[Severity]int{}
 	for _, f := range report.Findings {
 		counts[f.Severity]++
@@ -96,21 +126,7 @@ func writeSummary(b *strings.Builder, report Report, resultCode string) {
 			parts = append(parts, plural(counts[s], map[Severity]string{Error: "error", Warning: "warning", Info: "note"}[s]))
 		}
 	}
-	gaps := 0
-	for _, c := range report.Coverage {
-		if c.State == "insufficient_evidence" {
-			gaps++
-		}
-	}
-	incomplete := (resultCode != "completed" && resultCode != "findings") || gaps > 0 || !report.Complete
 	b.WriteString("\n")
-	if incomplete {
-		detail := "Diagnosis incomplete"
-		if gaps > 0 {
-			detail += " · " + plural(gaps, "rule") + " could not be evaluated"
-		}
-		b.WriteString(render.Status(render.Unknown, detail) + "\n")
-	}
 	if len(parts) != 0 {
 		tone := render.Info
 		if counts[Error] > 0 {

@@ -11,6 +11,7 @@ import (
 )
 
 type configReport struct {
+	earlierMatch *time.Time // Only for the current text watch.
 	envelope
 	configFacts
 	FailureThreshold string                  `json:"failureThreshold,omitempty"`
